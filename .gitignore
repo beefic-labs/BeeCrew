@@ -1,0 +1,26 @@
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
+
+# 本地配置与缓存
+.local/
+*.local
+*.local.*
+.cache/
+__pycache__/
+*.log
+
+# 环境配置与凭证
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# 用户自定义扩展
+/custom/
