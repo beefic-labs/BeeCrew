@@ -333,7 +333,7 @@ def main():
     args = parser.parse_args()
 
     workspace = args.workspace.resolve(strict=True)
-    source = Path(__file__).resolve().parents[4]
+    source = Path(__file__).resolve().parents[3]
     if not workspace.is_dir() or workspace.is_relative_to(source):
         raise ValueError("请指定用户工作空间根目录")
     excluded = {source, workspace / "BeeCrew", workspace / ".beecrew"}

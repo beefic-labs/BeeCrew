@@ -24,12 +24,13 @@ workspace/
 
 > 初始化 BeeCrew
 
-按照 AI 的指引完成后续操作。[Bootstrap 初始化入口](bootstrap/initialize.md)
+初始化会列出可用的 Agent、Skill 和使用方式。之后直接描述任务，例如「扫描当前工作空间，集成所有项目」。主 Agent 按需读取匹配的定义，支持原生安装时按需安装。[Bootstrap 初始化入口](bootstrap/initialize.md)
 
 ## 当前能力
 
 - [x] 工作空间初始化
 - [x] 项目发现与集成
+- [x] [Java 研发工程师](agents/README.md)
 
 ## 工作空间
 
@@ -38,24 +39,25 @@ workspace/
 ├── AGENTS.md
 ├── .beecrew/
 ├── BeeCrew/
+│   ├── agents/
 │   ├── bootstrap/
+│   ├── skills/
 │   ├── custom/
 │   └── .gitignore
 └── ...
 ```
 
 - 根目录的 `AGENTS.md` 是用户的主 Agent 配置。`.beecrew/` 是用户私有空间，存放工作空间配置、注册信息、项目索引和知识等数据。
-- `BeeCrew/` 中的共享资产由开源项目统一维护。日常研发应遵守共享资产的只读边界。
+- `BeeCrew/` 中的共享资产由开源项目统一维护。[Skills 索引](skills/README.md) 列出可复用能力，[Agents 目录](agents/README.md) 维护共享角色定义。日常研发应遵守共享资产的只读边界。
 - `BeeCrew/custom/` 是用户自行维护的扩展空间，可保存 Agent、Skills 和研发规范，由仓库的 `.gitignore` 忽略。
 
 用户可以按用途选择私有资产的存放位置，已有数据可留在原处。未来更新或替换 BeeCrew 共享资产时，必须保留 `AGENTS.md`、`.beecrew/` 和 `BeeCrew/custom/`。项目集成只维护私有索引，保留研发项目中的文件。
 
 ## AI 工具支持
 
-BeeCrew 以 Markdown 和 Agent Skills 定义共享能力，采用工作空间级配置，设计上独立于特定 AI 工具。
+BeeCrew 以 `agents/` 和 `skills/` 为共享源。平台识别、原生入口及配置同步集中在 [Bootstrap 平台说明](bootstrap/platforms/README.md)。具备文件读写和任务执行能力的工具均可按通用模式初始化、发现项目和使用共享定义。平台未知或尚未适配时直接使用通用模式。
 
-- **已验证支持**：目前没有经过独立 AI 会话端到端验证的工具。现有验证覆盖临时工作空间中的初始化、Skill 引用加载和项目集成流程演练。
-- **计划支持**：逐步验证和适配不同 AI 工具的工作空间指令加载与 Skill 调用，并记录各工具的验证结果。
+Codex 另支持工作空间内的原生安装。新增角色可能需要开启新会话才能独立委派。
 
 ## 参与贡献
 
