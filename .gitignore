@@ -24,3 +24,7 @@ credentials/
 
 # 用户自定义扩展
 /custom/
+
+# 仓库本地研发
+/.tests/
+/AGENTS.md

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Report local project candidates without changing the workspace."""
+"""Discover projects or resolve a project overview path without changing the workspace."""
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -325,20 +326,53 @@ def scope_path(workspace, value, excluded):
     return target
 
 
+def overview_path(workspace, identity):
+    """Map the canonical project index path without requiring the source to exist."""
+    path = Path(identity)
+    if not identity or ".." in path.parts or path.as_posix() != identity:
+        raise ValueError(f"项目路径未规范化: {identity}")
+    if path.is_absolute():
+        if path.is_relative_to(workspace):
+            raise ValueError("工作空间内的项目请使用索引相对路径")
+        parts = ["_external", hashlib.sha256(identity.encode("utf-8")).hexdigest()]
+    else:
+        parts = list(path.parts)
+        # Escape the whole family so _external and __external cannot alias.
+        if parts and re.fullmatch("_+external", parts[0], re.I):
+            parts[0] = "_" + parts[0]
+    overview = workspace.joinpath(".beecrew", "knowledge", "projects", *parts, "overview.md")
+    current = workspace
+    for part in overview.relative_to(workspace).parts:
+        current /= part
+        try:
+            mode = current.lstat().st_mode
+        except FileNotFoundError:
+            break
+        if not (stat.S_ISREG(mode) if current == overview else stat.S_ISDIR(mode)):
+            raise ValueError(f"路径类型冲突或符号链接: {current}")
+    return project_path(overview, workspace)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True)
-    parser.add_argument("mode", choices=("scan", "inspect"))
-    parser.add_argument("target", nargs="?", default=".")
+    parser.add_argument("mode", choices=("scan", "inspect", "knowledge"))
+    parser.add_argument("target", nargs="?")
     args = parser.parse_args()
 
     workspace = args.workspace.resolve(strict=True)
     source = Path(__file__).resolve().parents[3]
     if not workspace.is_dir() or workspace.is_relative_to(source):
         raise ValueError("请指定用户工作空间根目录")
+    if args.mode == "knowledge":
+        if not args.target:
+            parser.error("请指定索引中的项目路径")
+        result = {"overview": overview_path(workspace, args.target)}
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     excluded = {source, workspace / "BeeCrew", workspace / ".beecrew"}
     excluded.update(path.resolve() for path in tuple(excluded))
-    scope = scope_path(workspace, args.target, excluded)
+    scope = scope_path(workspace, args.target if args.target is not None else ".", excluded)
     result = discover(workspace, scope, excluded, single=args.mode == "inspect")
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
