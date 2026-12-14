@@ -28,8 +28,8 @@ workspace/
 
 ## 当前能力
 
-- [x] 工作空间初始化
-- [x] 项目发现与集成
+- [x] [工作空间初始化](bootstrap/initialize.md)
+- [x] [项目集成](skills/project-integration/SKILL.md)（项目发现、登记、源码理解及知识库维护）
 - [x] [Java 研发工程师](agents/README.md)
 
 ## 工作空间
@@ -51,7 +51,7 @@ workspace/
 - `BeeCrew/` 中的共享资产由开源项目统一维护。[Skills 索引](skills/README.md) 列出可复用能力，[Agents 目录](agents/README.md) 维护共享角色定义。日常研发应遵守共享资产的只读边界。
 - `BeeCrew/custom/` 是用户自行维护的扩展空间，可保存 Agent、Skills 和研发规范，由仓库的 `.gitignore` 忽略。
 
-用户可以按用途选择私有资产的存放位置，已有数据可留在原处。未来更新或替换 BeeCrew 共享资产时，必须保留 `AGENTS.md`、`.beecrew/` 和 `BeeCrew/custom/`。项目集成只维护私有索引，保留研发项目中的文件。
+用户可以按用途选择私有资产的存放位置，已有数据可留在原处。未来更新或替换 BeeCrew 共享资产时，必须保留 `AGENTS.md`、`.beecrew/` 和 `BeeCrew/custom/`。项目集成维护私有索引和项目知识库中的源码导览，保留研发项目中的文件。
 
 ## AI 工具支持
 
