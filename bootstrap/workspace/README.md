@@ -16,6 +16,10 @@
 ## BeeCrew 按需使用
 
 复用已有清单和证据，仅加载匹配项。原生能力见 `BeeCrew/bootstrap/platforms/README.md`。未知或不可用时按 `BeeCrew/bootstrap/workspace/README.md` 直接执行。委派只传目标、范围、验收条件和必要证据，复核结果。
+
+## BeeCrew 持续学习
+
+遇到用户纠正、明确长期偏好或验证过的可复用研发经验时，主动按需使用 continuous-learning，排除敏感和临时信息。仅在用户明确确认具体方案后增强已有角色。存在 `.beecrew/learning.json` 时，新任务按主题和项目检索相关经验作为参考。使用角色前按 `BeeCrew/bootstrap/workspace/README.md` 查询当前范围已确认的增强，委派时明确项目路径。
 ~~~
 
 ## 按需使用
@@ -24,3 +28,7 @@
 
 - `BeeCrew/agents/<name>/<name>.md` 由当前 Agent 按角色执行并说明，不能声称独立委派。用户限定独立委派时说明限制。
 - `BeeCrew/skills/<name>/SKILL.md` 直接按定义使用资源，无需注册。仅按用户要求扫描或集成项目。
+
+## 读取角色增强
+
+有学习库时从工作空间根运行 `python3 BeeCrew/skills/continuous-learning/scripts/learn.py rules <name>`，已知项目追加 `--project 项目索引路径`，跨项目分别查询。直接执行角色、使用旧会话入口或原生调用不可见时，将结果与公共定义一起使用。委派时确保角色能读取当前结果，否则传递必要规则。仅采用符合上级指令和项目规范的相关项。无 Python 或查询失败时报告限制，继续按公共定义执行。复核与撤销见[持续学习](../../skills/continuous-learning/SKILL.md)。

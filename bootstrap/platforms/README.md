@@ -20,7 +20,7 @@
 
 共享定义使用单行 `name` 和 `description`，名称为小写字母、数字及分隔用连字符。安装后另核对会话可见性，检查根目录、信任状态和[主指令覆盖](https://developers.openai.com/codex/guides/agents-md/)。
 
-- [角色](https://developers.openai.com/codex/subagents/)生成 `.codex/agents/<name>.toml`。仅更新摘要匹配的未改动生成文件，相同旧副本复用。角色可见且允许委派时调用，否则由当前 Agent 执行。若要求独立委派，提示从同一根目录开启新会话。
+- [角色](https://developers.openai.com/codex/subagents/)生成 `.codex/agents/<name>.toml`。生成文件包含按任务查询私有增强的指令，规则变化无需重装。首次升级时按需同步旧入口。仅更新摘要匹配的未改动生成文件，相同旧副本复用。角色可见且允许委派时调用，否则由当前 Agent 执行。若要求独立委派，提示从同一根目录开启新会话。
 - [Skill](https://developers.openai.com/codex/skills/)用 `.agents/skills/<name>` 相对链接指向共享目录，`.beecrew/skills/<name>.json` 保存源引用并保留额外字段。链接目标须匹配。可见时按名称调用，未显示时尝试刷新（App Server 的 `skills/list` 传 `forceReload: true`）。仍不可见时核对注册后直接读共享定义，说明调用方式。需要原生选择器时重启 Codex。
 
 Codex CLI 0.177.4 隔离测试中，模拟模型响应下刷新后下一轮可见 Skill，新增角色仅新线程可见。以当前会话为准。

@@ -1,5 +1,7 @@
 """Discover BeeCrew definitions and prepare workspace directories (Python 3.9+)."""
 import argparse
+import os
+import tempfile
 import re
 from pathlib import Path
 
@@ -23,6 +25,23 @@ def check(path, directory=False):
 def read(path):
     check(path)
     return path.read_bytes() if path.exists() else None
+
+
+def publish(path, old, data):
+    require(read(path) == old, f"写入前已变化：{path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if old is None:
+        with path.open("xb") as out:
+            out.write(data)
+    else:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+            tmp = Path(out.name)
+            out.write(data)
+        try:
+            require(read(path) == old, path)
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def source_path(kind, name):

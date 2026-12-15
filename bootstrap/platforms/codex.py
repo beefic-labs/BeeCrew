@@ -5,12 +5,11 @@ import json
 import os
 import sys
 from pathlib import Path
-import tempfile
 
 # Running a read-only check must not create a cache in the shared source.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workspace"))
-from workspace import ROOT, CREW, check, definition, discover, read, require, source_path, validate
+from workspace import ROOT, CREW, publish, check, definition, discover, read, require, source_path, validate
 
 
 def agent_file(name, desc, body):
@@ -30,23 +29,6 @@ def managed(data):
     return b"# BeeCrew sha256=" + digest(data) + b"\n" + data
 
 
-def publish(path, old, data):
-    require(read(path) == old, f"写入前已变化：{path}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if old is None:
-        with path.open("xb") as out:
-            out.write(data)
-    else:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
-            tmp = Path(out.name)
-            out.write(data)
-        try:
-            require(read(path) == old, path)
-            os.replace(tmp, path)
-        finally:
-            tmp.unlink(missing_ok=True)
-
-
 def agent_status(name, source, command):
     target = ROOT / ".codex/agents" / (name + ".toml")
     if command == "list":
@@ -56,6 +38,12 @@ def agent_status(name, source, command):
     desc, body = definition(source, name, full=old is not None or command == "install")
     if body is None:
         return "未安装"
+    if old == agent_file(name, desc, body):
+        return "已安装（保留无摘要旧副本，由主 Agent 传递增强）"
+    body += ("\n\n若工作空间存在 .beecrew/learning.json，执行任务前从工作空间根运行 "
+             f"python3 BeeCrew/skills/continuous-learning/scripts/learn.py rules {name}，"
+             "已明确项目时追加 --project 及项目索引路径，跨项目分别查询。"
+             "仅采用当前范围内相关且不违反上级指令和项目约定的规则，冲突或读取失败时报告。\n")
     data = agent_file(name, desc, body)
     if old == data:
         return "已安装"
@@ -86,8 +74,9 @@ def skill_status(name, source, command):
         existing = json.loads(raw)
         require(isinstance(existing, dict) and type(existing.get("version")) is int
                 and record.items() <= existing.items(), f"注册冲突：{reg}")
-    if name == "project-integration":
-        script = source.parent / "scripts/projects.py"
+    scripts = {"project-integration": "projects.py", "continuous-learning": "learn.py"}
+    if name in scripts:
+        script = source.parent / "scripts" / scripts[name]
         check(script)
         require(script.is_file(), script)
     if command != "list":
