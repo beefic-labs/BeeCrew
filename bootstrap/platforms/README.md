@@ -14,12 +14,12 @@
 
 | 参数 | 用途 |
 | --- | --- |
-| `init` | 准备通用目录并返回清单，替代通用 init。 |
-| `update <完整目标提交号>` | 按[更新流程](../update/README.md)确认后拉取。复核通过后原命令追加 `--reviewed <原提交号>` 快进。随后依次执行 `--offline init`、按初始化说明合并主指令、运行 `sync`。初始化失败时先处理失败项。 |
-| `sync` | 同步带 BeeCrew 摘要的角色及已注册的 Skill，保留手改冲突和无摘要副本。已移除的定义需人工核对旧入口。 |
+| `init` | 准备通用目录、返回清单并同步全部角色的[委派规则](../workspace/README.md#角色委派)，不安装入口。 |
+| `update <完整目标提交号>` | 按[更新流程](../update/README.md)确认后拉取。复核通过后原命令追加 `--reviewed <原提交号>` 快进。核对版本后直接运行 `sync`。 |
+| `sync` | 刷新全部角色的委派规则，自动迁移旧学习库，同步带 BeeCrew 摘要的角色入口及已注册的 Skill，保留手改冲突和无摘要副本。已移除的定义需人工核对旧入口。 |
 | `list` | 列出定义头和入口状态。无参数默认执行此操作。`--check` 仅做离线只读预检。角色「有入口」仅表示文件存在。 |
 | `status agent java-developer` | 仅需精确诊断时校验单项，如 `status skill project-integration`。 |
-| `install agent java-developer` | 检查并复用、安装或同步角色。 |
+| `install agent java-developer` | 检查并复用、安装或同步指定角色，成功后刷新主指令中的委派规则。 |
 | `install skill project-integration` | 检查并复用或补齐 Skill 入口及注册。 |
 
 仅 `init` 和 `install` 成功后尝试[自动检查](../update/README.md)，检查异常不影响基础操作。无参数、`list`、`--check` 和 `status` 均只读，不触发更新检查。`--offline` 跳过自动检查，不能与 `update` 同用。

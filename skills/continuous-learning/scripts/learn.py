@@ -1,28 +1,24 @@
 """Manage private BeeCrew experiences and reviewed agent bindings from the workspace root."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import re
 import sys
+import time
 import uuid
 
 sys.dont_write_bytecode = True
 SOURCE = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SOURCE / "bootstrap/workspace"))
-from workspace import ROOT, CREW, definition, publish, read, require, source_path, validate
+from workspace import ROOT, CREW, CONFIG, read, require, source_path, validate
 from project_context import (PAUSED, ProjectContext, fingerprint, index_json, project_lock, revision,
                              storage, stored_path, validate_project_key)
 
-STORE = ROOT / ".beecrew/learning.json"
+from private_rules import STORE, RuleFiles, compact, digest, migrated, recover, role_version
 
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2).encode() + b"\n"
-
-
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def normalize(value):
@@ -44,44 +40,84 @@ def validate_item(item):
                 and isinstance(revision, str) and re.fullmatch("[0-9a-f]{64}", revision), "增强引用异常")
 
 
-def load(raw):
+def load(raw, pending=None):
     if raw is None:
         return {}
     data = index_json(raw)
     require(isinstance(data, dict) and set(data) == {"version", "items"}
-            and type(data["version"]) is int and data["version"] == 1
+            and type(data["version"]) is int and data["version"] in (1, 2)
             and isinstance(data["items"], dict), "学习库格式异常")
     items = data["items"]
+    for uid, item in items.items():
+        require(isinstance(item, dict), "经验格式异常")
+        if data["version"] == 2:
+            require("agents" not in item, "普通经验不能包含绑定")
+            since = item.pop("since", None)
+            require(since is None or type(since) is int and since >= 0, "整理时间异常")
+            if pending is not None:
+                pending[uid] = since
+            item["agents"] = {}
+        if "project" in item:
+            item["project"] = stored_path(item["project"])
+    validate_items(items)
+    return items
+
+
+def validate_items(items):
     seen = {}
     for uid, item in items.items():
         require(re.fullmatch("[0-9a-f]{32}", uid), "经验 ID 异常")
-        if isinstance(item, dict) and "project" in item:
-            item["project"] = stored_path(item["project"])
         validate_item(item)
         for field in ("key", "rule"):
             key = (item["project"], field, normalize(item[field]))
             require(key not in seen, f"重复经验，请检查 {seen.get(key)}")
             seen[key] = uid
-    return items
+
+
+def ordinary(items, pending):
+    rows = {}
+    now = int(time.time())
+    for uid, item in items.items():
+        if not item["agents"]:
+            row = {k: item[k] for k in ("key", "rule", "project")}
+            since = pending.get(uid, now)
+            if since is not None:
+                row["since"] = since
+            rows[uid] = row
+    return compact(dict(version=2, items=rows))
 
 
 def agent(name):
-    path = source_path("agent", name)
-    raw = read(path)
-    require(raw, f"角色不可用：{name}")
-    definition(path, name, full=True, raw=raw)
-    return path.relative_to(ROOT).as_posix(), digest(raw)
+    return source_path("agent", name).relative_to(ROOT).as_posix(), role_version(name)[0]
 
 
-def rules(items, name, project):
-    _, revision = agent(name)
+def rules(args):
+    name = args.agent
+    files = RuleFiles()
+    source_path("agent", name)
+    current = files.version(name)[0]
+    require(current, f"角色不可用：{name}")
+    scopes = [None]
+    if args.project:
+        try:
+            context = ProjectContext(ROOT, {})
+            key = context.paths.key(args.project)
+            if context.state(key) == "active":
+                scopes.append(storage(context.entries[key]))
+            elif context.state(key) != "new":
+                print(PAUSED, file=sys.stderr)
+        except (OSError, RuntimeError, ValueError):
+            print(PAUSED, file=sys.stderr)
+    items = {}
+    files.load(items, name=name, scopes=scopes)
+    validate_items(items)
     selected = {}
-    for scope in ([None, project] if project else [None]):
+    for scope in scopes:
         for uid, item in items.items():
             if item["project"] != scope or name not in item["agents"]:
                 continue
-            if item["agents"][name] != revision:
-                print(f"公共定义已变化，跳过并请重新审核 {uid}", file=sys.stderr)
+            if item["agents"][name] != current:
+                print(f"公共正文已变化，需核对单条增强 {uid}", file=sys.stderr)
                 continue
             selected[normalize(item["key"])] = item["rule"]
     return list({normalize(rule): rule for rule in selected.values()}.values())
@@ -217,19 +253,114 @@ def visible_items(items, args):
     return shared, None
 
 
+def reminders(pending):
+    config = index_json(read(CONFIG) or b"{}")
+    opts = config.get("learning", {}) if isinstance(config, dict) else None
+    require(isinstance(opts, dict), "学习提醒配置异常")
+    count, days = opts.get("threshold", 20), opts.get("intervalDays", 7)
+    require(all(type(v) is int and v >= 0 for v in (count, days)), "整理阈值须为非负整数")
+    times = [stamp for stamp in pending.values() if stamp is not None]
+    due = bool(times and ((count and len(times) >= count) or
+                          (days and time.time() - min(times) >= days * 86400)))
+    return dict(pending=len(times), due=due)
+
+
+def optional_reminders(pending):
+    try:
+        return reminders(pending)
+    except (ValueError, OSError):
+        print("无法核实整理提醒配置，已跳过本次提醒", file=sys.stderr)
+        return dict(due=False)
+
+
+def recheck(items, files, args, context):
+    """Carry forward only previously approved, unchanged rules reviewed against a new body."""
+    source, current = agent(args.agent)
+    ref = binding = None
+    if args.project:
+        args.project, entry = active_project(context, args.project)
+        ref = storage(entry)
+        binding = entry["identity"]
+    rows = {}
+    for uid, row in items.items():
+        bound = row["agents"].get(args.agent)
+        if row["project"] == ref and bound and bound != current:
+            rows[uid] = dict(key=row["key"], rule=row["rule"], previous=bound,
+                             knownBody=(args.agent, uid) in files.bodies)
+    token = revision([source, current, rows, binding, args.project])
+    if not args.keep:
+        require(args.reviewed is None, "请指定已核对无冲突的增强")
+        return dict(source=source, items=rows, review=token)
+    require(args.reviewed == token, "公共定义、归属或待核对增强已变化")
+    for uid in args.keep:
+        require(uid in rows and rows[uid]["knownBody"], "旧绑定来源不明，须经增强流程重新确认")
+        items[uid]["agents"][args.agent] = current
+
+
+def snapshot():
+    files = RuleFiles()
+    raw = read(STORE)
+    pending = {}
+    items = load(raw, pending)
+    files.load(items)
+    validate_items(items)
+    for uid, item in items.items():
+        if not item["agents"]:
+            pending.setdefault(uid, int(time.time()))
+    return files, raw, pending, items
+
+
+def migrate():
+    with project_lock(ROOT):
+        recover()
+        files, raw, pending, items = snapshot()
+        count = sum(len(row["agents"]) for row in items.values())
+        waiting = 0
+        for row in items.values():
+            for name, version in row["agents"].items():
+                current, _, legacy = files.version(name)
+                if version not in (current, legacy):
+                    waiting += 1
+        changed = files.commit(items, raw, ordinary(items, pending)) if raw is not None or items else 0
+    return dict(changed=changed, bindings=count, needsReview=waiting, **optional_reminders(pending))
+
+
 def run(args):
     require(SOURCE == CREW, "请从工作空间根目录执行")
     validate()
-    raw = read(STORE)
-    items = load(raw)
     cmd = args.command
+    if cmd == "migrate":
+        return migrate()
+    # A manual source update can bypass workspace sync. Upgrade on first use.
+    if not migrated() and STORE.exists():
+        migrate()
+    if cmd == "rules":
+        return rules(args)
+    if cmd == "status":
+        pending = {}
+        load(read(STORE), pending)
+        return reminders(pending)
+    files, raw, pending, items = snapshot()
     context = None
     project = None
     remember = None
-    if cmd in ("search", "rules"):
+    if cmd in ("search", "organize"):
         visible, context = visible_items(items, args)
-        if cmd == "rules":
-            return rules(visible, args.agent, args.project)
+        if cmd == "organize":
+            candidates = {uid: dict(key=row["key"], rule=row["rule"], project=row["project"])
+                          for uid, row in visible.items() if pending.get(uid) is not None
+                          and row["project"] == args.project}
+            token = revision({uid: item_revision(uid, items[uid], context, row["project"])
+                              for uid, row in candidates.items()})
+            if args.done is None:
+                return dict(items=candidates, review=token)
+            require(args.done == token, "待整理经验已变化，请重新核对")
+            pending.update(dict.fromkeys(candidates))
+            with project_lock(ROOT):
+                if context:
+                    require(read(context.file) == context.raw, "项目归属已变化，请重新核实")
+                files.commit(items, raw, ordinary(items, pending))
+            return dict(processed=len(candidates))
         terms = normalize(args.query).split()
         matches = {}
         for uid, item in visible.items():
@@ -248,6 +379,12 @@ def run(args):
             if context.state(project) == "new":
                 remember = identity
         items[uid] = dict(project=ref, key=args.key.strip(), rule=args.rule.strip(), agents={})
+    elif cmd == "recheck":
+        context = ProjectContext(ROOT, items)
+        preview = recheck(items, files, args, context)
+        if preview is not None:
+            return preview
+        project = args.project
     elif cmd == "enhance":
         uid = args.id
         context = ProjectContext(ROOT, items)
@@ -278,22 +415,28 @@ def run(args):
             rule = args.rule.strip()
             if rule != item["rule"]:
                 item.update(rule=rule, agents={})
+                pending.pop(uid, None)
         elif cmd == "detach":
             require(args.agent in item["agents"], "未绑定此角色")
             del item["agents"][args.agent]
-    data = encode(dict(version=1, items=items))
-    load(data)
-    if data != raw:
-        with project_lock(ROOT):
-            if context:
-                require(read(context.file) == context.raw, "项目归属已变化，请重新核实")
-                if project:
-                    expected = remember or context.entries[project]["identity"]
-                    require(fingerprint(ROOT, project) == expected["stamp"], PAUSED)
-                if remember:
-                    require(read(STORE) == raw, "写入前已变化，请重新核实经验")
-                    context.remember(project, remember)
-            publish(STORE, raw, data)
+    validate_items(items)
+    data = ordinary(items, pending)
+    with project_lock(ROOT):
+        if context:
+            require(read(context.file) == context.raw, "项目归属已变化，请重新核实")
+            if project:
+                expected = remember or context.entries[project]["identity"]
+                require(fingerprint(ROOT, project) == expected["stamp"], PAUSED)
+            if remember:
+                require(read(STORE) == raw, "写入前已变化，请重新核实经验")
+                context.remember(project, remember)
+        files.commit(items, raw, data)
+    if cmd == "recheck":
+        return dict(kept=len(set(args.keep)))
+    if cmd in ("add", "update", "detach"):
+        unbound = {u: row.get("since") for u, row in index_json(data)["items"].items()}
+        if optional_reminders(unbound)["due"]:
+            print("有待整理经验，请按持续学习流程提醒用户", file=sys.stderr)
     result = role_item(items[uid], args.agent) if cmd == "enhance" else items.get(uid)
     if project and result:
         result = dict(result, project=project)
@@ -309,6 +452,16 @@ def require_scope(parser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("migrate")
+    commands.add_parser("status")
+    audit = commands.add_parser("recheck")
+    audit.add_argument("agent")
+    require_scope(audit)
+    audit.add_argument("--keep", action="append", default=[])
+    audit.add_argument("--reviewed")
+    organize = commands.add_parser("organize")
+    require_scope(organize)
+    organize.add_argument("--done")
     search = commands.add_parser("search")
     search.add_argument("query", nargs="?", default="", help="用引号包住多个空白分隔的关键词，同一条经验须包含全部词")
     scope = search.add_mutually_exclusive_group()

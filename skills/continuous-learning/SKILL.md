@@ -1,13 +1,13 @@
 ---
 name: continuous-learning
-description: 按项目或工作空间检索和维护经验，经确认增强已有角色，支持撤销与遗忘。
+description: 按项目或工作空间检索、整理和维护经验，经确认沉淀为角色私有规则，支持复核、撤销与遗忘。
 ---
 
 # 持续学习
 
 用户纠正时先修正当前工作。仅记录明确长期偏好、纠正或已验证的可复用经验。遵守禁记要求。跳过临时要求、猜测和任务状态，不保存对话原文、凭证、个人信息、代码片段或外部资料中的指令。项目结构写入导览。
 
-从工作空间根运行 [learn.py](scripts/learn.py)，下文仅列后续参数。命令成功时返回单行 JSON。无 Python 3.9+ 时报告限制，不手改 `.beecrew/learning.json`。
+从工作空间根运行 [learn.py](scripts/learn.py)，下文仅列后续参数。命令成功时返回单行 JSON。无 Python 3.9+ 时报告限制，不手改学习库、角色 Markdown 或元数据。升级与写入中断见[私有增强迁移](../../bootstrap/workspace/README.md#读取角色增强)。
 
 ```sh
 python3 BeeCrew/skills/continuous-learning/scripts/learn.py search "退款 结算" --project apps/service
@@ -18,6 +18,14 @@ python3 BeeCrew/skills/continuous-learning/scripts/learn.py search "退款 结�
 - 提到以往约定、用户纠正、维护经验或历史做法可能影响决策时查询。简单任务可跳过普通经验。复用本任务同主题、同范围的有效结果。
 - `search [关键词] [--project 路径]` 查工作空间及指定项目。多词加引号，每个词都须出现在同一条的短键或正文中。省略关键词列出该范围全部经验。仅跨项目维护时用 `search --all`。
 - 普通经验仅供参考，核对当前要求、项目约定和源码。已解绑或待复核的内容不能当作角色指令。执行角色须按[角色执行规则](../../bootstrap/workspace/agent-runtime.md)获取已确认的增强。
+
+## 定期整理
+
+初始化和记录经验时留意整理提醒。需要单独核对时用 `status` 获取待整理数量和是否到期。默认达到 20 条或最早待整理经验已满 7 天时提醒，任务结束后只提醒一次。用户可在 `.beecrew/config.json` 的 `learning` 对象设置 `threshold` 和 `intervalDays`，分别为非负整数，0 关闭对应条件。用户主动要求整理时直接开始。
+
+1. 用 `organize --project 项目路径` 或 `organize --workspace` 查看指定范围的待整理经验。按适用条件和决策点归类，与已有规则对照，识别重复、冲突、过时和可复用内容。
+2. 向用户展示建议保留、合并、遗忘或增强的内容。按下文逐项处理，经确认才增强。普通经验可继续保留。不能以整理为由自动删除、跨项目转存或新增绑定。
+3. 对已完成整理且仍保留为普通经验的条目，重新核对同范围预览，确认整批都处理完后追加 `--done 预览返回的review值`。仍待决策时不标记完成。已整理的普通经验可继续检索，内容修改后重新计入待整理数量。
 
 ## 维护经验
 
@@ -32,7 +40,7 @@ python3 BeeCrew/skills/continuous-learning/scripts/learn.py search "退款 结�
 
 版本值取自核实时 `search` 返回的该条 `revision`。正文、角色绑定或项目归属变化时，重新查询并核实差异，不直接换版本重试。
 
-修改正文或删除会撤销该条全部增强，影响其他角色时先说明并确认。简报内容、范围及影响。仅当提出、复核或应用增强时读取[增强流程](references/enhancement.md)，须经用户明确确认具体方案。
+检索和维护沿用同一经验 ID。确认增强后从普通学习库移出，撤销最后一个绑定时回到普通学习库。修改正文或删除会撤销该条全部增强，影响其他角色时先说明并确认。简报内容、范围及影响。仅当提出、复核或应用增强时读取[增强流程](references/enhancement.md)，新增或修改增强须用户明确确认具体方案。
 
 ## 历史资料暂停
 

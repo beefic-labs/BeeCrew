@@ -34,7 +34,17 @@ python3 BeeCrew/bootstrap/workspace/workspace.py exclude-private
 python3 BeeCrew/bootstrap/workspace/workspace.py list
 ```
 
-没有 Python 时，枚举 `BeeCrew/agents/` 和 `BeeCrew/skills/` 的直接子目录，仅读取下列定义文件头部的 `name` 和 `description`。名称须与目录一致，异常项和符号链接跳过并报告。
+没有 Python 时，枚举 `BeeCrew/agents/` 和 `BeeCrew/skills/` 的直接子目录，仅读取下列定义文件头部的 `name` 和 `description`，角色另读 `delegation`。名称须与目录一致，异常项和符号链接跳过并报告。
+
+## 角色委派
+
+`init` 和 `sync` 按[委派模板](delegation.md)同步工作空间根 `AGENTS.md`。清单覆盖 `BeeCrew/agents/` 下所有头部有效的角色，包含尚未安装的角色。每项使用角色名和 `delegation`，旧定义缺少该字段时按 `description` 匹配。只读查询不写入主指令。
+
+更新或手动调整角色后，通用模式从工作空间根运行 `python3 BeeCrew/bootstrap/workspace/workspace.py sync`。它只刷新委派区和私有增强，不补建初始化配置、不合并其他主指令模板、不检查更新。已适配平台使用[平台同步入口](../platforms/README.md)。
+
+脚本只维护 `beecrew:agents:start` 到 `beecrew:agents:end` 之间的生成区。自定义要求放在区外。标记异常或区内有手改时保留现场，核对并移出自定义内容后恢复原生成区再重试。
+
+没有 Python 时，按同一模板将 `{{rules}}` 替换为各角色的委派条件，手动合并一次，注明手动维护，不伪造生成标记。恢复脚本初始化前先核对并移除重复的手动部分。
 
 ## 按需使用
 
@@ -48,6 +58,12 @@ python3 BeeCrew/bootstrap/workspace/workspace.py list
 导览缺失时直接查当前源码，不自动集成或补建。核实失败、资料暂停或项目已替换时，跳过旧资料和项目规则，不从原路径、缓存或私有库补读。可继续按公共定义和工作空间规则处理。重新集成或迁移见[历史归属流程](../../skills/project-integration/references/history.md)。
 
 ## 读取角色增强
+
+更新同步时自动将旧版 `.beecrew/learning.json` 中的已绑定经验移到各角色的私有文件，保留原 ID、短键、作用范围和多角色绑定。普通经验继续保存在精简后的学习库中。手动拉取后若尚未同步，首次读取角色增强或使用持续学习时自动补迁。重复同步不重写未变化的内容。无 Python 时不能自动迁移或读取增强，须说明限制。
+
+工作空间规则保存在 `.beecrew/agents/<角色名>/rules.md`，项目规则保存在 `.beecrew/projects/<存储标识>/agents/<角色名>.md`。存储标识由项目历史归属确定。每个角色的 `metadata.json` 记录来源、版本和待复核内容。角色通过模板中的 `rules` 命令读取当前范围的 Markdown，脚本负责校验并应用同键项目特例。不得直接读取其他项目的规则或手改生成文件。
+
+私有增强与学习库共用项目写锁。多文件写入中断时保留 `.beecrew/rule-write.json`，重试同步即可继续。检测到文件冲突时保留用户版本，核实差异后再重试。
 
 主 Agent 直接执行角色时，将公共角色定义与[通用角色执行模板](agent-runtime.md)一起使用，把模板中的 `{{name}}` 替换成角色定义头中的名称。原生入口使用同一模板生成。模板缺失或异常时报告限制，不自行推断增强规则。
 

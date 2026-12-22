@@ -1,5 +1,6 @@
 """Discover BeeCrew definitions and prepare workspace directories (Python 3.9+)."""
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -39,7 +40,7 @@ class WriteConflict(ValueError):
     """The file changed after it was read."""
 
 
-def publish(path, old, data, *, root=ROOT):
+def publish(path, old, data, *, root=ROOT, mode=None):
     def verify():
         if read(path, root=root) != old:
             raise WriteConflict(f"写入前已变化：{path}")
@@ -50,6 +51,8 @@ def publish(path, old, data, *, root=ROOT):
     try:
         with tmp as out:
             out.write(data)
+        if mode is not None:
+            os.chmod(tmp.name, mode)
         verify()
         if old is None:
             # Publish complete contents without replacing a file created by another writer.
@@ -106,7 +109,9 @@ def validate_resources(folder):
 
 
 def definition(path, name, full=False, *, raw=None):
-    # Shared definitions use plain, single-line name and description fields.
+    # Only agent headers can declare delegation. Discovery never needs the body.
+    skill = path.name == "SKILL.md"
+    allowed = ("name", "description") if skill else ("name", "description", "delegation")
     with (io.BytesIO(raw) if raw is not None else path.open("rb", buffering=256)) as stream:
         require(stream.readline().strip() == b"---", path)
         fields = {}
@@ -115,18 +120,21 @@ def definition(path, name, full=False, *, raw=None):
             if line.strip() == "---":
                 break
             key, sep, value = line.partition(":")
-            require(sep and key in ("name", "description") and key not in fields, path)
+            require(sep and key in allowed and key not in fields, path)
             fields[key] = value.strip()
         else:
             raise ValueError(path)
         require(fields.get("name") == name and fields.get("description"), path)
+        if not skill:
+            rule = fields.get("delegation", fields["description"])
+            require(rule and rule.isprintable() and "<!--" not in rule, f"委派规则无效：{path}")
         body = None
         if full:
             body = stream.read().decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
             require(body.strip(), path)
-    if path.name == "SKILL.md":
+    if skill:
         validate_resources(path.parent)
-    return fields["description"], body
+    return fields, body
 
 
 def validate():
@@ -214,13 +222,75 @@ def privacy(configure=False, initializing=False):
               "，同一仓库的工作树共享此本地规则。", file=sys.stderr)
 
 
+def catalog(kind):
+    folder = CREW / (kind + "s")
+    check(folder, True)
+    for child in sorted(folder.iterdir()):
+        if child.name.startswith(".") or not (child.is_symlink() or child.is_dir()):
+            continue
+        try:
+            fields, _ = definition(source_path(kind, child.name), child.name)
+        except (OSError, ValueError) as error:
+            print(f"{kind} {child.name} | 定义不可用：{error}")
+            continue
+        yield fields
+
+
+def merge_delegations(text, body):
+    """Replace only a single, intact generated section, retaining surrounding user text."""
+    require("\0" not in text, "请核对 AGENTS.md 编码")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    marker = "<!-- beecrew:agents:"
+    start = "<!-- beecrew:agents:start -->"
+    end = "<!-- beecrew:agents:end -->"
+
+    def checksum(content):
+        return f"<!-- sha256={hashlib.sha256(content.encode()).hexdigest()} -->"
+
+    if marker in text:
+        conflict = "AGENTS.md 角色委派区已手改或标记异常，保留原文，请核对"
+        prefix, first, rest = text.partition(start)
+        middle, last, suffix = rest.partition(end)
+        require(first and last and text.count(marker) == 2
+                and (not prefix or prefix.endswith("\n")) and (not suffix or suffix.startswith(("\n", "\r\n"))),
+                conflict)
+        middle = middle.replace("\r\n", "\n")
+        require(middle.startswith("\n") and middle.endswith("\n"), conflict)
+        stamp, _, previous = middle[1:-1].partition("\n")
+        require(stamp == checksum(previous), conflict)
+    else:
+        prefix = text or "# 工作空间 Agent"
+        prefix += newline * (2 if not prefix.endswith("\n") else 1)
+        suffix = newline
+    block = "\n".join((start, checksum(body), body, end))
+    return prefix + block.replace("\n", newline) + suffix
+
+
+def sync_delegations(agents=None):
+    if agents is None:
+        agents = catalog("agent")
+    rules = []
+    for fields in agents:
+        rule = fields.get("delegation") or "按职责匹配：" + fields["description"]
+        rules.append(f"- `{fields['name']}`：{rule}")
+    template = (read(CREW / "bootstrap/workspace/delegation.md") or b"").decode()
+    require(template.count("{{rules}}") == 1 and "<!--" not in template, "角色委派模板缺失或无效")
+    body = template.replace("\r\n", "\n").strip().replace("{{rules}}", "\n".join(rules) or "暂无可用角色。")
+    path = ROOT / "AGENTS.md"
+    old = read(path)
+    data = merge_delegations((old or b"").decode(), body).encode()
+    if data != old:
+        mode = path.stat().st_mode & 0o777 if old is not None else None
+        publish(path, old, data, mode=mode)
+        print(f"已同步 AGENTS.md 角色委派规则（{len(rules)} 个角色）")
+
+
 def discover(report, initialize=False):
-    for kind in ("agent", "skill"):
-        folder = CREW / (kind + "s")
-        check(folder, True)
-        for child in sorted(folder.iterdir()):
-            if not child.name.startswith(".") and (child.is_symlink() or child.is_dir()):
-                report(kind, child.name)
+    agents = list(catalog("agent"))
+    for fields in agents:
+        report("agent", fields["name"], fields["description"])
+    for fields in catalog("skill"):
+        report("skill", fields["name"], fields["description"])
     if initialize:
         (ROOT / ".beecrew").mkdir(exist_ok=True)
         try:
@@ -231,14 +301,29 @@ def discover(report, initialize=False):
         if read(CONFIG) is None:
             defaults = {"update": {"intervalDays": DEFAULT_UPDATE_DAYS}}
             publish(CONFIG, None, (json.dumps(defaults, indent=2) + "\n").encode())
+        sync_workspace(agents)
 
 
-def describe(kind, name):
-    try:
-        description, _ = definition(source_path(kind, name), name)
-        print(f"{kind} {name} | {description}")
-    except (OSError, ValueError) as error:
-        print(f"{kind} {name} | 定义不可用：{error}")
+def sync_workspace(agents=None):
+    """Refresh managed rules without repeating setup or checking for updates."""
+    sync_delegations(agents)
+    if not any((CONFIG.parent / name).exists() for name in ("learning.json", "rule-write.json", "agents")):
+        return
+    script = CREW / "skills/continuous-learning/scripts/learn.py"
+    check(script)
+    require(script.is_file(), "无法迁移私有增强，缺少持续学习脚本")
+    result = subprocess.run([sys.executable, "-B", str(script), "migrate"], cwd=ROOT,
+                            stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    require(result.returncode == 0, "私有增强同步未完成，核对后重试同步")
+    report = json.loads(result.stdout)
+    if report["needsReview"]:
+        print(f"私有增强有 {report['needsReview']} 条待复核")
+    if report["due"]:
+        print("有待整理经验，请按持续学习流程提醒用户")
+
+
+def describe(kind, name, description):
+    print(f"{kind} {name} | {description}")
 
 
 def run_update(command, *args):
@@ -266,13 +351,15 @@ def automatic_check():
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("list", "init", "check-private", "exclude-private"),
+    parser.add_argument("command", choices=("list", "init", "sync", "check-private", "exclude-private"),
                         nargs="?", default="list")
     parser.add_argument("--offline", action="store_true", help="跳过自动更新检查")
     args = parser.parse_args()
     try:
         validate()
-        if args.command in ("check-private", "exclude-private"):
+        if args.command == "sync":
+            sync_workspace()
+        elif args.command in ("check-private", "exclude-private"):
             privacy(configure=args.command == "exclude-private")
         else:
             discover(describe, args.command == "init")

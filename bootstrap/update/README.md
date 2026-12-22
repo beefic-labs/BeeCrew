@@ -25,6 +25,8 @@
 
 ## 快进后处理
 
-确认当前提交仍为目标版本且复核过的文件未变。通用模式运行 `python3 BeeCrew/bootstrap/workspace/workspace.py --offline init` 并按[初始化说明](../initialize.md)合并工作空间主指令。已适配平台按[平台说明](../platforms/README.md)离线初始化并同步已有入口。后续失败时报告已完成步骤，修复后单独重试失败步骤。
+确认当前提交仍为目标版本且复核过的文件未变后，直接运行一次同步。通用模式运行 `python3 BeeCrew/bootstrap/workspace/workspace.py sync`，已适配平台使用[平台同步入口](../platforms/README.md)同时同步已有入口。跳过初始化和主指令模板合并。失败时报告已完成步骤，修复后重试同步即可。
 
-报告版本、变更摘要、同步结果和冲突。角色定义变化时提醒复核相关私有增强。按当前会话可见性决定是否提示开启新会话。
+核对工作空间根 `AGENTS.md` 的[委派区](../workspace/README.md#角色委派)已反映全部角色的新增、变更和移除，包括从未安装的角色。新增角色等任务匹配后再安装。
+
+同步时自动完成[旧学习库迁移](../workspace/README.md#读取角色增强)，无需单独提醒或确认。仅角色描述或委派条件变化时保留已迁移的增强。公共正文变化时，主 Agent 按[增强复核流程](../../skills/continuous-learning/references/enhancement.md#公共规范变化)核对工作空间及当前项目，其他项目在对应任务中核对。报告版本、变更摘要、同步结果、待复核项及冲突。按当前会话可见性决定是否提示开启新会话。

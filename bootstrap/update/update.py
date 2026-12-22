@@ -171,7 +171,7 @@ def apply_update(target, reviewed):
             and not git("status", "--porcelain"), "本地状态已变化")
     git("merge", "--ff-only", "--no-overwrite-ignore", target)
     require(git("rev-parse", "HEAD") == target, "请核对更新结果")
-    print(f"已快进到 {target}，请按 bootstrap/update/README.md 继续初始化和同步。")
+    print(f"已快进到 {target}，请按 bootstrap/update/README.md 执行 sync。")
 
 
 if __name__ == "__main__":

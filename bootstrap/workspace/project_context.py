@@ -385,6 +385,36 @@ def storage(entry):
     return entry.get("identity", {}).get("storage", entry["path"])
 
 
+def role_metadata(workspace, name=None):
+    """Project history needs binding identities and hashes, never private rule text."""
+    folder = workspace / ".beecrew/agents"
+    check(folder, True, root=workspace)
+    if not folder.exists():
+        return
+    pattern = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+    roles = [name] if name else sorted(p.name for p in folder.iterdir()
+                                       if re.fullmatch(pattern, p.name) and (p.is_dir() or p.is_symlink()))
+    for role in roles:
+        require(re.fullmatch(pattern, role), "角色名称无效")
+        raw = read(folder / role / "metadata.json", root=workspace)
+        if raw is None:
+            continue
+        meta = index_json(raw)
+        require(isinstance(meta, dict) and set(meta) == {"version", "items"}
+                and type(meta["version"]) is int and meta["version"] == 1
+                and isinstance(meta["items"], dict), "角色增强元数据异常")
+        for uid, entry in meta["items"].items():
+            required = {"project", "key", "revision", "hash"}
+            require(re.fullmatch("[a-f0-9]{32}", uid) and isinstance(entry, dict)
+                    and required <= entry.keys() <= required | {"body", "pending"}
+                    and all(isinstance(entry[k], str) and re.fullmatch("[a-f0-9]{64}", entry[k])
+                            for k in ("revision", "hash", "body") if k in entry)
+                    and text_value(entry["key"]), "增强引用异常")
+            if entry["project"] is not None:
+                validate_project_key(workspace, entry["project"])
+        yield role, raw, meta["items"]
+
+
 class ProjectContext:
     """One snapshot routes both kinds of private data. No source or guide is moved."""
 
@@ -453,9 +483,22 @@ class ProjectContext:
         if self.learning is None:
             raw = read(self.workspace / ".beecrew/learning.json", root=self.workspace)
             data = index_json(raw) if raw is not None else {"version": 1, "items": {}}
-            require(isinstance(data, dict) and type(data.get("version")) is int and data["version"] == 1
+            require(isinstance(data, dict) and type(data.get("version")) is int and data["version"] in (1, 2)
                     and isinstance(data.get("items"), dict), "学习库格式异常")
             self.learning = data["items"]
+            if data["version"] == 2:
+                for row in self.learning.values():
+                    require(isinstance(row, dict) and "agents" not in row, "普通经验格式异常")
+                    row["agents"] = {}
+            require(read(self.workspace / ".beecrew/rule-write.json", root=self.workspace) is None,
+                    "私有增强写入中断，请重试同步")
+            for role, _, entries in role_metadata(self.workspace):
+                for uid, entry in entries.items():
+                    row = self.learning.setdefault(uid, dict(project=entry["project"], hash=entry["hash"],
+                                                             key=entry["key"], agents={}))
+                    require(row.get("hash") == entry["hash"] and row.get("project") == entry["project"]
+                            and row.get("key") == entry["key"], "增强记录冲突")
+                    row["agents"][role] = entry["revision"]
         if self.by_project is None:
             self.by_project = {}
             for uid, item in self.learning.items():

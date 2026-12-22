@@ -9,7 +9,7 @@ from pathlib import Path
 # Running a read-only check must not create a cache in the shared source.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workspace"))
-from workspace import agent_instructions, automatic_check, run_update
+from workspace import agent_instructions, automatic_check, run_update, sync_delegations, sync_workspace
 from workspace import ROOT, CREW, publish, check, definition, discover, read, require, source_path, validate
 
 
@@ -36,7 +36,8 @@ def agent_status(name, source, command):
         check(target)
         return "有入口" if target.exists() else "未安装"
     old = read(target)
-    desc, body = definition(source, name, full=old is not None or command == "install")
+    fields, body = definition(source, name, full=old is not None or command == "install")
+    desc = fields["description"]
     if body is None:
         return "未安装"
     if old == agent_file(name, desc, body):
@@ -87,13 +88,10 @@ def skill_status(name, source, command):
     return "已安装"
 
 
-def report(kind, name, command="list"):
+def report(kind, name, description=None, *, command="list"):
     try:
         source = source_path(kind, name)
-        summary = ""
-        if command == "list":
-            desc, _ = definition(source, name)
-            summary = f" | {desc}"
+        summary = f" | {description}" if description else ""
         if kind == "agent":
             status = agent_status(name, source, command)
         else:
@@ -106,6 +104,7 @@ def report(kind, name, command="list"):
 
 
 def sync_installed():
+    sync_workspace()
     ok = True
     agents = ROOT / ".codex/agents"
     check(agents, True)
@@ -113,11 +112,11 @@ def sync_installed():
         if path.is_symlink() or not path.is_file():
             continue
         if read(path).startswith(b"# BeeCrew sha256="):
-            ok = report("agent", path.stem, "install") and ok
+            ok = report("agent", path.stem, command="install") and ok
     skills = ROOT / ".beecrew/skills"
     check(skills, True)
     for path in sorted(skills.glob("*.json")):
-        ok = report("skill", path.stem, "install") and ok
+        ok = report("skill", path.stem, command="install") and ok
     return ok
 
 
@@ -131,7 +130,10 @@ def main(args):
     if args.command == "sync":
         return sync_installed()
     if args.command in ("status", "install"):
-        return report(args.kind, args.name, args.command)
+        ok = report(args.kind, args.name, command=args.command)
+        if ok and args.command == "install" and args.kind == "agent":
+            sync_delegations()
+        return ok
     discover(report, args.command == "init")
     return True
 
