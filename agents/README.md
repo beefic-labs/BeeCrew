@@ -2,7 +2,7 @@
 
 | 角色 | 职责 | 唯一维护源 |
 | --- | --- | --- |
-| Java 研发工程师 | Java 项目分析、设计、开发、修复、重构与验证 | [java-developer](java-developer/java-developer.md) |
+| Java 研发工程师 | 资深 Java 研发工程师，负责业务分析、方案设计、实现、排障、性能优化、重构、审查与测试 | [java-developer](java-developer/java-developer.md) |
 
 每个共享角色使用独立目录和同名 Markdown 文件。文件头使用单行字段，`name` 与目录同名，`description` 概括角色职责，`delegation` 说明主 Agent 何时委派、哪些工作可自行处理。正文定义角色的工作原则和验证要求，可复用 [Skills](../skills/README.md)。
 
