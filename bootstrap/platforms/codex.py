@@ -9,6 +9,7 @@ from pathlib import Path
 # Running a read-only check must not create a cache in the shared source.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workspace"))
+from workspace import automatic_check, run_update
 from workspace import ROOT, CREW, publish, check, definition, discover, read, require, source_path, validate
 
 
@@ -113,10 +114,31 @@ def report(kind, name, command="list"):
     return True
 
 
+def sync_installed():
+    ok = True
+    agents = ROOT / ".codex/agents"
+    check(agents, True)
+    for path in sorted(agents.glob("*.toml")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        if read(path).startswith(b"# BeeCrew sha256="):
+            ok = report("agent", path.stem, "install") and ok
+    skills = ROOT / ".beecrew/skills"
+    check(skills, True)
+    for path in sorted(skills.glob("*.json")):
+        ok = report("skill", path.stem, "install") and ok
+    return ok
+
+
 def main(args):
     require(Path(__file__).resolve() == CREW / "bootstrap/platforms/codex.py", "请从工作空间根目录执行")
     validate()
     require(not read(ROOT / "AGENTS.override.md"), "AGENTS.override.md 会遮蔽工作空间指令，请先核对")
+    if args.command == "update":
+        review = ("--reviewed", args.reviewed) if args.reviewed is not None else ()
+        return run_update("apply", args.target, *review).returncode == 0
+    if args.command == "sync":
+        return sync_installed()
     if args.command in ("status", "install"):
         return report(args.kind, args.name, args.command)
     discover(report, args.command == "init")
@@ -126,9 +148,14 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="只读清单，兼容旧版预检")
+    parser.add_argument("--offline", action="store_true", help="跳过自动更新检查")
     commands = parser.add_subparsers(dest="command")
+    update = commands.add_parser("update", help="拉取目标版本，复核后快进")
+    update.add_argument("target", help="已确认的完整提交号")
+    update.add_argument("--reviewed", metavar="HEAD", help="复核通过后传入复核时的原提交号")
+    commands.add_parser("sync", help="同步受管角色和已注册 Skill")
     commands.add_parser("init", help="列出能力并准备基础目录")
-    commands.add_parser("list", help="只读清单（默认）")
+    commands.add_parser("list", help="列出能力（默认）")
     for command in ("status", "install"):
         sub = commands.add_parser(command)
         sub.add_argument("kind", choices=("agent", "skill"))
@@ -136,8 +163,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.check and args.command:
         parser.error("--check 请单独使用")
+    if args.offline and args.command == "update":
+        parser.error("离线模式不能执行更新")
     try:
         if not main(args):
             parser.exit(1)
+        if not args.offline and args.command in ("init", "install"):
+            automatic_check()
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"操作未完成：{error}\n")

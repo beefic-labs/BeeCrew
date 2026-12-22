@@ -9,10 +9,14 @@
 | 参数 | 用途 |
 | --- | --- |
 | `init` | 准备通用目录并返回清单，替代通用 init。 |
-| `list` | 仅读取定义头和入口状态。无参数或 `--check` 等效。角色「有入口」仅表示文件存在。 |
+| `update <完整目标提交号>` | 按[更新流程](../update/README.md)确认后拉取。复核通过后原命令追加 `--reviewed <原提交号>` 快进。随后依次执行 `--offline init`、按初始化说明合并主指令、运行 `sync`。初始化失败时先处理失败项。 |
+| `sync` | 同步带 BeeCrew 摘要的角色及已注册的 Skill，保留手改冲突和无摘要副本。已移除的定义需人工核对旧入口。 |
+| `list` | 列出定义头和入口状态。无参数默认执行此操作。`--check` 仅做离线只读预检。角色「有入口」仅表示文件存在。 |
 | `status agent java-developer` | 仅需精确诊断时校验单项，如 `status skill project-integration`。 |
 | `install agent java-developer` | 检查并复用、安装或同步角色。 |
 | `install skill project-integration` | 检查并复用或补齐 Skill 入口及注册。 |
+
+仅 `init` 和 `install` 成功后尝试[自动检查](../update/README.md)，检查异常不影响基础操作。无参数、`list`、`--check` 和 `status` 均只读，不触发更新检查。`--offline` 跳过自动检查，不能与 `update` 同用。
 
 只处理匹配项。已有有效校验结果且源和配置未变时直接复用。否则需要使用时执行一次 `install`，无需前后再跑 `list` 或 `status`。先核对同名能力和用户禁用项，不并发写同一目标。失败或冲突时报告并保留用户设置，允许时转通用模式。不绕过限制或更改模型、信任、权限和全局配置。
 

@@ -1,30 +1,40 @@
 # 通用工作空间
 
-## 预检与初始化
+首次使用或需要补齐工作空间时，按[初始化说明](../initialize.md)操作。日常使用时复用已有清单，已知目标可直接定位。
 
-确认当前目录是工作空间根，直属 `BeeCrew/` 包含[初始化入口](../initialize.md)、`README.md` 和 `LICENSE`。在共享仓库内或用户主目录时停止，不自行切换目录。工作空间、共享源、主指令及目标目录不得有符号链接或类型冲突。已有 `AGENTS.md` 须为可读且可安全增补的普通文件。用户规则冲突时先报告。
+## 私有目录保护
 
-- 从根运行 `python3 BeeCrew/bootstrap/workspace/workspace.py init` 或已确认的平台等效命令。仅补齐 `.beecrew/`、`BeeCrew/custom/` 并返回清单。Python 3.9+ 不可用时按相同检查手动补齐并发现能力。
-- 写前复核主指令未变。缺失时以「工作空间 Agent」为标题创建。保留用户内容和顺序，只补缺失规则。仅替换确认未经用户修改的旧版加载、委派和按需规则，保留已安装文件。共享只读限制须排除 `custom/`。
-- 当前会话遵循新规则。工具不自动加载时，提示用户在后续会话要求读取根 `AGENTS.md`。
+初始化会检查工作空间根或其上级目录中的 Git 仓库，分别核实整个 `.beecrew/` 是否被忽略、是否已有文件被跟踪或暂存。工作空间外的独立项目和 `BeeCrew/` 自己的仓库不参与检查。已有工作空间可在根目录单独运行以下只读命令。
 
-~~~markdown
-## BeeCrew 管理边界
+```sh
+python3 BeeCrew/bootstrap/workspace/workspace.py check-private
+```
 
-仅在用户明确要求时修改 BeeCrew 共享源，不写入私有资料。更新时保留用户管理的 `AGENTS.md`、`.beecrew/` 和 `BeeCrew/custom/`。用户可维护 `custom/`。
+若未完整忽略，向用户说明私有资料可能被提交。同一仓库的多个 Git 工作树共享本地排除文件，规则会对各工作树中的相同相对路径生效。**只有用户明确同意后**才执行以下命令。
 
-## BeeCrew 按需使用
+```sh
+python3 BeeCrew/bootstrap/workspace/workspace.py exclude-private
+```
 
-复用已有清单和证据，仅加载匹配项。原生能力见 `BeeCrew/bootstrap/platforms/README.md`。未知或不可用时按 `BeeCrew/bootstrap/workspace/README.md` 直接执行。委派只传目标、范围、验收条件和必要证据，复核结果。
+脚本通过 Git 定位本地 `info/exclude`，按仓库根目录限定路径，保留已有规则并验证效果。已有保护时不重复写入。若更高优先级的规则导致排除未生效，报告冲突，不自行修改共享 `.gitignore` 或全局配置。两个命令均无需联网，不触发更新检查。
 
-## BeeCrew 持续学习
+已跟踪或暂存的文件仍可能被提交。即使排除验证通过，也须单独报告此类风险，由用户决定如何处理暂存区和历史记录。未安装 Git 或检查失败时提示在提交前核实。工作空间暂未纳入 Git 时跳过，后续建仓后可重新检查。
 
-遇到用户纠正、明确长期偏好或验证过的可复用研发经验时，主动按需使用 continuous-learning，排除敏感和临时信息。仅在用户明确确认具体方案后增强已有角色。存在 `.beecrew/learning.json` 时，新任务按主题和项目检索相关经验作为参考。使用角色前按 `BeeCrew/bootstrap/workspace/README.md` 查询当前范围已确认的增强，委派时明确项目路径。
-~~~
+## 写入中断
+
+脚本先在同目录写完临时文件，再创建或替换配置、更新状态、角色入口和注册记录。首次创建使用硬链接，其他进程抢先创建的文件会保留。文件系统不支持硬链接时创建失败，换用支持硬链接的工作空间后重试。
+
+## 查询能力
+
+清单缺失或共享源变化时，从工作空间根执行以下命令。无参数和 `list` 均只读，不加载更新模块，不联网或写入更新状态。初始化时可使用 `--offline init` 跳过自动检查。
+
+```sh
+python3 BeeCrew/bootstrap/workspace/workspace.py list
+```
+
+没有 Python 时，枚举 `BeeCrew/agents/` 和 `BeeCrew/skills/` 的直接子目录，仅读取下列定义文件头部的 `name` 和 `description`。名称须与目录一致，异常项和符号链接跳过并报告。
 
 ## 按需使用
-
-清单缺失或共享源变化时用 `list` 替换 `init` 只读查询。已知目标可直接定位。无 Python 时枚举下列目录的直接子目录，只读同名定义头的 `name` 和 `description`。名称须与目录一致，异常项和符号链接跳过并报告。
 
 - `BeeCrew/agents/<name>/<name>.md` 由当前 Agent 按角色执行并说明，不能声称独立委派。用户限定独立委派时说明限制。
 - `BeeCrew/skills/<name>/SKILL.md` 直接按定义使用资源，无需注册。仅按用户要求扫描或集成项目。
