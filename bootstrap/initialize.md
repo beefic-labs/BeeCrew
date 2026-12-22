@@ -36,9 +36,13 @@ python3 BeeCrew/bootstrap/workspace/workspace.py init
 
 复用清单和证据，按需加载。原生调用见 `BeeCrew/bootstrap/platforms/README.md`。未知或不可用时按 `BeeCrew/bootstrap/workspace/README.md` 直接执行。委派只传目标、项目范围、验收条件和必要证据，复核结果。
 
+按上述工作空间说明核实知识归属。导览缺失直接查源码。解除集成、项目替换或归属不明时暂停旧资料，沿用、隔离或迁移须用户确认。
+
 ## BeeCrew 持续学习
 
-遇到用户纠正、明确长期偏好或验证过的可复用研发经验时，主动按需使用 continuous-learning，排除敏感和临时信息。仅在用户明确确认具体方案后增强已有角色。存在 `.beecrew/learning.json` 时，新任务按主题和项目检索相关经验作为参考。使用角色前按 `BeeCrew/bootstrap/workspace/README.md` 查询当前范围已确认的增强，委派时明确项目路径。
+遇到纠正、明确长期偏好或已验证的可复用经验时按需使用 continuous-learning，排除敏感和临时信息。提及旧约定或历史做法影响决策时按项目和主题检索。增强角色须用户明确确认具体方案。
+
+有学习库时，实际执行角色的一方须按工作空间说明获取已确认的增强，复用本任务同角色、同项目范围的有效结果。委派时明确项目路径，仅在对方无法查询时代查。
 ~~~
 
 ## 4. 核对并汇报

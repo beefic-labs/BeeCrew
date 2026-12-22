@@ -24,6 +24,8 @@ python3 BeeCrew/bootstrap/workspace/workspace.py exclude-private
 
 脚本先在同目录写完临时文件，再创建或替换配置、更新状态、角色入口和注册记录。首次创建使用硬链接，其他进程抢先创建的文件会保留。文件系统不支持硬链接时创建失败，换用支持硬链接的工作空间后重试。
 
+项目索引、导览和学习库共用系统文件锁。进程退出会释放锁，保留的 `.beecrew/projects.json.lock` 普通文件无需清理。遇到写入冲突时重新查询并核对差异。若该路径是旧版锁目录，先确认所有相关写入进程均已退出，再仅移除空目录。无法核实、目录非空或出现链接时保留现场。不要按等待时长判断锁已失效。
+
 ## 查询能力
 
 清单缺失或共享源变化时，从工作空间根执行以下命令。无参数和 `list` 均只读，不加载更新模块，不联网或写入更新状态。初始化时可使用 `--offline init` 跳过自动检查。
@@ -37,8 +39,16 @@ python3 BeeCrew/bootstrap/workspace/workspace.py list
 ## 按需使用
 
 - `BeeCrew/agents/<name>/<name>.md` 由当前 Agent 按角色执行并说明，不能声称独立委派。用户限定独立委派时说明限制。
-- `BeeCrew/skills/<name>/SKILL.md` 直接按定义使用资源，无需注册。仅按用户要求扫描或集成项目。
+- `BeeCrew/skills/<name>/SKILL.md` 直接按定义使用资源，无需注册。若存在 `resources.json`，先确认[声明的必需资源](../../skills/README.md#必需资源)可用。仅按用户要求扫描或集成项目。
+
+## 核实项目归属
+
+查阅项目导览和专题前，从工作空间根执行 `python3 BeeCrew/skills/project-integration/scripts/projects.py --workspace . knowledge 项目索引路径`。按返回的 `overview` 定位导览，自定义入口也须核实归属。学习经验和角色增强由学习脚本检查同一份归属信息。委派时传递核实后的项目路径和适用的知识入口。
+
+导览缺失时直接查当前源码，不自动集成或补建。核实失败、资料暂停或项目已替换时，跳过旧资料和项目规则，不从原路径、缓存或私有库补读。可继续按公共定义和工作空间规则处理。重新集成或迁移见[历史归属流程](../../skills/project-integration/references/history.md)。
 
 ## 读取角色增强
 
-有学习库时从工作空间根运行 `python3 BeeCrew/skills/continuous-learning/scripts/learn.py rules <name>`，已知项目追加 `--project 项目索引路径`，跨项目分别查询。直接执行角色、使用旧会话入口或原生调用不可见时，将结果与公共定义一起使用。委派时确保角色能读取当前结果，否则传递必要规则。仅采用符合上级指令和项目规范的相关项。无 Python 或查询失败时报告限制，继续按公共定义执行。复核与撤销见[持续学习](../../skills/continuous-learning/SKILL.md)。
+主 Agent 直接执行角色时，将公共角色定义与[通用角色执行模板](agent-runtime.md)一起使用，把模板中的 `{{name}}` 替换成角色定义头中的名称。原生入口使用同一模板生成。模板缺失或异常时报告限制，不自行推断增强规则。
+
+委派时明确项目路径，由专业角色按模板自行查询，主 Agent 无需预查或重复核对。对方无法读取学习库或旧入口缺少查询指令时，主 Agent 按同一模板代查，注明角色、范围并传递适用结果，空结果也要说明。复核与撤销见[持续学习](../../skills/continuous-learning/SKILL.md)。

@@ -1,12 +1,13 @@
 """Discover BeeCrew definitions and prepare workspace directories (Python 3.9+)."""
 import argparse
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path.cwd()
 CREW = ROOT / "BeeCrew"
@@ -69,13 +70,48 @@ def source_path(kind, name):
     return path
 
 
-def definition(path, name, full=False):
+def agent_instructions(name, body):
+    path = CREW / "bootstrap/workspace/agent-runtime.md"
+    raw = read(path)
+    require(raw, f"缺少角色执行模板：{path}")
+    template = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    require("{{name}}" in template and "\0" not in template, f"角色执行模板无效：{path}")
+    rendered = template.replace("{{name}}", name)
+    require("{{" not in rendered and "}}" not in rendered, f"角色执行模板占位符异常：{path}")
+    return body + "\n\n" + rendered
+
+
+def validate_resources(folder):
+    manifest = folder / "resources.json"
+    raw = read(manifest)
+    if raw is None:
+        return
+
+    def unique_fields(pairs):
+        data = dict(pairs)
+        require(len(data) == len(pairs), f"资源声明字段重复：{manifest}")
+        return data
+
+    data = json.loads(raw, object_pairs_hook=unique_fields)
+    require(isinstance(data, dict) and set(data) == {"required"}
+            and isinstance(data["required"], list), f"资源声明格式异常：{manifest}")
+    for value in data["required"]:
+        require(isinstance(value, str) and value.isprintable() and value.strip()
+                and "\\" not in value and not PureWindowsPath(value).anchor
+                and all(part not in ("", ".", "..") for part in value.split("/")),
+                f"资源须使用 Skill 目录内的相对路径：{manifest}")
+        resource = folder / value
+        check(resource)
+        require(resource.is_file(), f"缺少必需资源：{resource}")
+
+
+def definition(path, name, full=False, *, raw=None):
     # Shared definitions use plain, single-line name and description fields.
-    with path.open("rb", buffering=256) as stream:
+    with (io.BytesIO(raw) if raw is not None else path.open("rb", buffering=256)) as stream:
         require(stream.readline().strip() == b"---", path)
         fields = {}
-        for raw in stream:
-            line = raw.decode("utf-8")
+        for entry in stream:
+            line = entry.decode("utf-8")
             if line.strip() == "---":
                 break
             key, sep, value = line.partition(":")
@@ -88,6 +124,8 @@ def definition(path, name, full=False):
         if full:
             body = stream.read().decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
             require(body.strip(), path)
+    if path.name == "SKILL.md":
+        validate_resources(path.parent)
     return fields["description"], body
 
 

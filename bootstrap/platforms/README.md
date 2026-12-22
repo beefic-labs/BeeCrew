@@ -2,6 +2,12 @@
 
 仅采用宿主明确身份或与之相符的用户指定。模型名称、环境变量、命令或配置目录不足以确认平台。未知、冲突或尚未适配（如 Claude Code、Qoder、Gemini CLI）时用[通用模式](../workspace/README.md)，不运行平台脚本或写专属配置。仅确需专属安装且身份不明时询问。已知未适配时说明限制并继续通用任务。
 
+## 项目规范
+
+[项目集成](../../skills/project-integration/SKILL.md)时，按当前宿主或用户指定的工具补查相关规范。Codex 项目先核对 `AGENTS.override.md`，必要时定位 `.codex/`、`.agents/` 中与任务相关的规则文件。其他工具可按需核对 `CLAUDE.md`、`.claude/`、`GEMINI.md`、`.cursor/` 或 `.github/copilot-instructions.md`。
+
+仅在授权的项目内核实，跳过链接和敏感配置。将确认的规则文件相对路径并入 `guidelines`。目录存在不能证明规则生效，也不作为宿主识别依据。
+
 ## Codex
 
 在工作空间根运行 `python3 BeeCrew/bootstrap/platforms/codex.py`，使用 Python 3.9+。后接以下参数：
@@ -22,9 +28,9 @@
 
 ## 安装与调用
 
-共享定义使用单行 `name` 和 `description`，名称为小写字母、数字及分隔用连字符。安装后另核对会话可见性，检查根目录、信任状态和[主指令覆盖](https://developers.openai.com/codex/guides/agents-md/)。
+平台通过通用模块校验 Skill 自行声明的[必需资源](../../skills/README.md#必需资源)，通过后再注册和安装。共享定义使用单行 `name` 和 `description`，名称为小写字母、数字及分隔用连字符。安装后另核对会话可见性，检查根目录、信任状态和[主指令覆盖](https://developers.openai.com/codex/guides/agents-md/)。
 
-- [角色](https://developers.openai.com/codex/subagents/)生成 `.codex/agents/<name>.toml`。生成文件包含按任务查询私有增强的指令，规则变化无需重装。首次升级时按需同步旧入口。仅更新摘要匹配的未改动生成文件，相同旧副本复用。角色可见且允许委派时调用，否则由当前 Agent 执行。若要求独立委派，提示从同一根目录开启新会话。
-- [Skill](https://developers.openai.com/codex/skills/)用 `.agents/skills/<name>` 相对链接指向共享目录，`.beecrew/skills/<name>.json` 保存源引用并保留额外字段。链接目标须匹配。可见时按名称调用，未显示时尝试刷新（App Server 的 `skills/list` 传 `forceReload: true`）。仍不可见时核对注册后直接读共享定义，说明调用方式。需要原生选择器时重启 Codex。
+- [角色](https://developers.openai.com/codex/subagents/)生成 `.codex/agents/<name>.toml`。平台只将通用模块组装的角色指令写入入口。直接执行和委派见[通用工作空间说明](../workspace/README.md#读取角色增强)。规则变化无需重装，查询指令更新后按需同步旧入口。仅更新摘要匹配的未改动生成文件，相同旧副本复用。角色可见且允许委派时调用，否则由当前 Agent 执行。若要求独立委派，提示从同一根目录开启新会话。
+- [Skill](https://developers.openai.com/codex/skills/)原生调用前复用有效的安装或校验结果，确认 `.agents/skills/<name>` 的相对链接与 `.beecrew/skills/<name>.json` 的源引用指向同一共享定义。注册保留额外字段。来源冲突时停用该原生入口。可见时按名称调用，未显示时尝试刷新（App Server 的 `skills/list` 传 `forceReload: true`）。仍不可见时直接读已核实的共享定义，说明调用方式。需要原生选择器时重启 Codex。
 
 Codex CLI 0.177.4 隔离测试中，模拟模型响应下刷新后下一轮可见 Skill，新增角色仅新线程可见。以当前会话为准。
