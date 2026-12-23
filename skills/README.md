@@ -4,7 +4,7 @@
 
 | 名称 | 职责 | 适用范围 | 目录 |
 | --- | --- | --- | --- |
-| code-review | 按 Git 变更审查业务影响、缺陷和测试缺口，按需生成报告 | 本地、分支、提交或限定路径 | [code-review/](code-review/SKILL.md) |
+| code-review | 从变更还原方案，审查应用链路、缺陷和测试缺口，生成交互式离线报告 | 本地、分支、提交、限定路径或跨项目 | [code-review/](code-review/SKILL.md) |
 | test-execution | 组织实测与探索补充、核验证据、恢复任务、按依赖复测并分轮报告 | 需求、指定用例、变更、审查风险或缺陷，支持明确的跨项目范围 | [test-execution/](test-execution/SKILL.md) |
 | continuous-learning | 维护原子经验、确认和撤销角色增强 | 工作空间或指定项目 | [continuous-learning/](continuous-learning/) |
 | project-integration | 发现与登记项目、维护项目知识库导览、重扫和解除集成 | 已初始化的 BeeCrew 工作空间，跨项目通用 | [project-integration/](project-integration/) |

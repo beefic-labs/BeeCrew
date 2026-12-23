@@ -143,6 +143,9 @@ def check_runs(data):
     return verified
 
 
+CHANGE_TYPES = {"domain": "领域模型", "contract": "接口契约", "behavior": "业务行为"}
+
+
 def check_analysis(data, ids):
     check_comparison(data)
     verified = check_runs(data)
@@ -152,6 +155,13 @@ def check_analysis(data, ids):
         require(isinstance(changes, list) and changes, "缺少行为对比")
         for change in changes:
             strings(change, ["aspect", "before", "after"])
+            # Older reports only carried a free-text aspect. Normalize once for both views.
+            if "category" not in change:
+                aspect = change["aspect"].lstrip()
+                change["category"] = ("domain" if aspect.startswith("领域") else
+                                      "contract" if aspect.startswith("契约") else "behavior")
+            strings(change, ["category"])
+            require(change["category"] in CHANGE_TYPES, "无效的变更分类")
         locations(scenario)
     impacts = records(data, "impact", ["relationship", "effect", "confidence"], "I")
     for impact in data["impact"]:
@@ -220,7 +230,45 @@ def check_text(item, context="report"):
         require(not sensitive_content(item.encode(), context), "报告疑含凭证或无法确认的敏感赋值，请先脱敏")
 
 
+def projects(data):
+    return data["reviews"] if data.get("schemaVersion") == "1.2" else [data]
+
+
+def validate_bundle(data):
+    strings(data, ["task", "summary"])
+    parts = data.get("reviews")
+    require(isinstance(parts, list) and parts, "reviews")
+    names = set()
+    for part in parts:
+        require(isinstance(part, dict) and part.get("schemaVersion") == "1.1", "项目报告须使用 1.1")
+        validate(part)
+        name = part["project"]
+        require(name not in names, "应用名重复")
+        names.add(name)
+        strings(part, ["responsibility", "inference"])
+        require(isinstance(part.get("symbols"), list), "symbols")
+        risks = {r["id"] for r in part["issues"]}
+        classes = {}
+        for row in part["symbols"]:
+            strings(row, ["module", "layer", "class", "method", "file", "detail", "status"])
+            require(type(row.get("line")) is int and row["line"] > 0, "line")
+            require(row["status"] in ("A", "M", "D", "U"), "class status")
+            key = (row["file"], row["class"])
+            require(classes.setdefault(key, row["status"]) == row["status"], "类变更状态冲突")
+            require(row["status"] == "U" or part["stats"]["files"], "空比较不能声明类变更")
+            links(row, "issueIds", risks)
+        for edge in part["impact"]:
+            require(edge["source"]["project"] == name, "影响源应用")
+            require(edge.get("kind") in ("call", "event", "data"), "链路类型")
+            require(type(edge.get("reverse", False)) is bool, "链路方向")
+    return data
+
+
 def validate(data):
+    require(isinstance(data, dict), "object")
+    if data.get("schemaVersion") == "1.2":
+        check_text(data)
+        return validate_bundle(data)
     check_text(data)
     strings(data, ["task", "project", "repo", "base", "target", "scope", "summary"])
     require(data.get("schemaVersion") in ("1.0", "1.1"), "schemaVersion")
@@ -311,8 +359,10 @@ def analysis_lines(lines, data, section):
     for scenario in data["scenarios"]:
         lines.extend(["### {id} {title}".format(**scenario), "",
                       "{module} · {entry}".format(**scenario), "",
-                      "| 分析项 | 变更前 | 变更后 |", "|---|---|---|"])
-        lines.extend("| {aspect} | {before} | {after} |".format(**row) for row in scenario["changes"])
+                      "| 分类 | 分析项 | 变更前 | 变更后 |", "|---|---|---|---|"])
+        for row in scenario["changes"]:
+            lines.append("| " + CHANGE_TYPES[row["category"]] +
+                         " | {aspect} | {before} | {after} |".format(**row))
         lines.extend(["", positions(scenario), ""])
     if data["impact"]:
         section("影响范围分析")
@@ -328,6 +378,22 @@ def analysis_lines(lines, data, section):
 
 
 def render(data):
+    if data["schemaVersion"] == "1.2":
+        lines = ["# " + escaped(data["task"]), escaped(data["summary"])]
+        for part in projects(data):
+            item = escaped(part)
+            lines.extend(["## " + item["project"], "职责 · " + item["responsibility"],
+                          "目标推断 · " + item["inference"], "### 分层变更"])
+            for row in item["symbols"]:
+                lines.append("- {module} / {layer} / {class}.{method} [{status}] {file}:{line} · {detail} ".format(**row)
+                             + " ".join(row["issueIds"]))
+            for edge in item["impact"]:
+                a, b = edge["source"]["project"], edge["target"]["project"]
+                if edge.get("reverse"):
+                    a, b = b, a
+                lines.append("- " + edge["id"] + " " + a + " → " + b + " · " + edge["kind"])
+            lines.append(render(part))
+        return "\n\n".join(lines)
     legacy = data["schemaVersion"] == "1.0"
     verified = {} if legacy else check_runs(data)
     data = escaped(data)
@@ -427,14 +493,18 @@ def save(data, markdown):
     require(CREW.resolve() == SOURCE and CONFIG.is_file(), "请从已初始化工作空间根执行")
     folder = CONFIG.parent / "reviews" / uuid.uuid4().hex
     check(folder, directory=True)
-    repo = Path(data["repo"])
-    require(repo.is_absolute() and repo.is_dir() and repo.resolve() not in folder.parents,
-            "仓库路径或报告位置")
+    for part in projects(data):
+        repo = Path(part["repo"])
+        require(repo.is_absolute() and repo.is_dir() and repo.resolve() not in folder.parents,
+                "仓库路径或报告位置")
     folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".pending-") as staging:
         draft = Path(staging)
         publish(draft / "review.json", None, json.dumps(data, ensure_ascii=False, indent=2).encode())
         publish(draft / "review.md", None, markdown.encode())
+        template = Path(__file__).with_name("review.html").read_text(encoding="utf-8")
+        payload = json.dumps(data, allow_nan=False).replace("<", r"\u003c")
+        publish(draft / "review.html", None, template.replace("@@DATA@@", payload).encode())
         check(folder, directory=True)
         draft.rename(folder)
     print(folder)

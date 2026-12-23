@@ -1,0 +1,274 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>BeeCrew · 代码审查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fb;color:#172744;font:14px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;overflow-wrap:anywhere}
+header{background:#10213e;color:white;padding:15px 5%;display:flex;align-items:center;gap:17px}
+header b{font-size:19px;letter-spacing:.4px}header b:before{content:"⬡";color:#ffcd68;font-size:24px;margin-right:8px}header small{margin-left:auto;color:#bcd0ee}
+main,nav{width:92%;max-width:1320px;margin:auto}nav{display:flex;overflow:auto;gap:24px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;text-align:left}
+nav button{padding:15px 1px 12px;white-space:nowrap;border-bottom:3px solid transparent;color:#526582}
+button:hover,summary:hover,.link,.active{color:#245bcd}.active{border-color:#3065db;font-weight:bold}
+main{padding:23px 0 60px}h1,h2,h3,p{margin:0 0 10px}h1{font-size:25px;letter-spacing:.4px}h2{font-size:17px}h3{font-size:15px}
+small,.muted{color:#637590;font-size:13px}section,article,details{background:white;border:1px solid #dfe5ef;border-radius:13px;padding:19px;margin:0 0 14px;min-width:0}
+section{box-shadow:0 3px 9px #18264904}article{padding:14px}details{padding:12px 16px}details details{margin:10px 0 0;border-left:3px solid #bbcff4}summary{cursor:pointer;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0 4px}.grid strong{font:600 29px/1.3 system-ui;display:block;margin-top:5px}
+.split{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(300px,1fr);gap:16px}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.row>:last-child:not(:first-child){margin-left:auto}
+.tag,select{display:inline-block;border-radius:6px;background:#eef3ff;color:#315cae;font:600 12px/1.7 system-ui;padding:3px 8px;margin:2px 5px 2px 0;border:0}
+.P0{color:white;background:#a41535}.P3{color:#2659a8;background:#e4eeff}.conditional{outline:1px dashed currentColor;outline-offset:-1px}.P1{color:#b52d40;background:#ffebee}.P2{color:#945300;background:#fff2db}.ok{color:#08786e;background:#e1f7ef}
+.item{display:block;width:100%;border-top:1px solid #e8edf4;padding:14px 0}.item small{display:block;margin-top:5px}
+.tool{padding:4px 11px;margin-left:4px;background:#eef3ff;color:#245bcd;border-radius:6px}
+.node.near{border-color:#4174e0}.node.dim{opacity:.45}.node.dim:hover{opacity:1}
+.node .tag{font-size:11px;padding:2px 5px}
+.board{height:350px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;background:radial-gradient(#dae3f0 .8px,transparent 1px) 0 0/16px 16px,#f8faff;border-radius:10px;margin:14px 0}
+.board:active{cursor:grabbing}.map{position:relative;transform-origin:0 0}svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.node{position:absolute;width:224px;height:112px;transform:translate(-50%,-50%);padding:13px;border:1px solid #b6c9ea;border-radius:10px;background:white;box-shadow:0 4px 12px #23446a0e}
+.node b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:15px}.node.sel{outline:2px solid #4174e0}.node:hover{border-color:#3562dc}
+dl{display:grid;grid-template-columns:94px 1fr;gap:8px}dd{margin:0}dt{color:#667793}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 16px}.compare div{padding:12px;background:#f6f8fc;border-radius:7px}.compare div+div{background:#ebf8f5}
+@media(max-width:1000px){.split{display:block}.grid{grid-template-columns:1fr 1fr}section{padding:13px}nav{gap:15px}}
+</style>
+<header><b>BeeCrew</b> /　代码审查 <small>离线报告</small></header>
+<div style="background:white;border-bottom:1px solid #dfe5ef"><nav></nav></div><main></main>
+<script type="application/json" id="payload">@@DATA@@</script>
+<script>
+'use strict'
+const data=JSON.parse(document.querySelector('#payload').textContent)
+const parts=data.schemaVersion==='1.2'?data.reviews:[{...data,symbols:[],...(data.schemaVersion==='1.0'?{scenarios:[],runs:[],impact:[],limits:['历史格式，版本与执行状态未核验',...data.limits]}:{})}]
+const tabs=['审查总览','技术方案','应用拓扑','分层变更','领域模型','契约对比','风险清单','测试建议']
+const main=document.querySelector('main'),nav=document.querySelector('nav')
+const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const tag=(x,c='')=>'<span class="tag '+c+'">'+esc(x)+'</span>'
+const list=(a,f)=>a.map(f).join('')||'<p class="muted">未提供相关记录</p>'
+const fields=obj=>'<dl>'+Object.entries(obj).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>'
+const flatten=k=>parts.flatMap(p=>(p[k]||[]).map(x=>({...x,p})))
+const risks=flatten('issues').sort((a,b)=>a.risk.localeCompare(b.risk)),tests=flatten('tests')
+const edges=flatten('impact').filter(e=>e.source&&e.target)
+const apps=[...new Set([...parts.map(p=>p.project),...edges.flatMap(e=>[e.source.project,e.target.project])])]
+const groups={confirmed:'已确认',conditional:'条件风险',history:'历史问题',pending:'待核实',suggestion:'建议'}
+const colors={call:'#3769d2',event:'#8658c4',data:'#098879',relation:'#657990'}
+const kinds={call:'服务调用',event:'消息事件',data:'数据依赖',relation:'影响关系'}
+const riskTag=r=>tag(r.risk,r.risk)+tag(groups[r.group])+tag(r.evidence)
+let actions=[],page=0,selected=0,level='',group='',focus=null
+function btn(label,fn,cls='link',style=''){
+ return '<button class="'+cls+'" style="'+style+'" data-action="'+(actions.push(fn)-1)+'">'+label+'</button>'
+}
+document.addEventListener('click',ev=>{const b=ev.target.closest('[data-action]');if(b)actions[b.dataset.action]()})
+function go(n,item=null){page=n;focus=item;level=group='';draw();window.scrollTo(0,0)}
+const jump=(p,ids)=>risks.filter(r=>r.p===p&&ids.includes(r.id)).map(r=>btn(tag(r.id+' · '+r.risk,r.risk),()=>go(6,r))).join('')
+const appLink=name=>btn(esc(name),()=>{selected=apps.indexOf(name);go(2)})
+const riskRow=r=>btn(riskTag(r)+'<br><b>'+esc(r.title)+'</b><small>'+esc(r.project+' · '+r.file+':'+r.line)+'</small>',()=>go(6,r),'item')
+const links=edges.map(e=>{
+ const source=apps.indexOf(e.source.project),target=apps.indexOf(e.target.project)
+ return {from:e.reverse?target:source,to:e.reverse?source:target,
+         kind:['call','event','data'].includes(e.kind)?e.kind:'relation'}
+})
+
+// Rank by longest forward path. Break cycles for placement only, retaining every arrow.
+function layout(){
+ const incoming=apps.map(()=>new Set()),outgoing=apps.map(()=>new Set())
+ for(const {from,to} of links){
+  if(from!==to){incoming[to].add(from);outgoing[from].add(to)}
+ }
+ const depth=apps.map(()=>0),remaining=incoming.map(s=>s.size)
+ const layers=[],isolated=[],queue=[],pending=new Set()
+ apps.forEach((_,i)=>{
+  if(!remaining[i]&&!outgoing[i].size)isolated.push(i)
+  else{pending.add(i);if(!remaining[i])queue.push(i)}
+ })
+ let head=0
+ while(pending.size){
+  if(head===queue.length){
+   let first
+   for(const i of pending)if(first===undefined||remaining[i]<remaining[first])first=i
+   queue.push(first)
+  }
+  const i=queue[head++]
+  pending.delete(i)
+  ;(layers[depth[i]]??=[]).push(i)
+  for(const j of outgoing[i])if(pending.has(j)){
+   depth[j]=Math.max(depth[j],depth[i]+1)
+   if(--remaining[j]===0)queue.push(j)
+  }
+ }
+ // Order each layer by the mean position of its neighbours on the preceding pass.
+ const pos=apps.map(()=>0)
+ for(const forward of [true,false,true,false]){
+  for(const layer of forward?layers:[...layers].reverse()){
+   const score=i=>{
+    const ns=[...(forward?incoming:outgoing)[i]].filter(j=>forward?depth[j]<depth[i]:depth[j]>depth[i])
+    return ns.length?ns.reduce((a,j)=>a+pos[j],0)/ns.length:pos[i]
+   }
+   layer.sort((a,b)=>score(a)-score(b))
+   layer.forEach((i,k)=>pos[i]=(k+.5)/layer.length)
+  }
+ }
+ const columns=Math.max(layers.length,Math.ceil(Math.sqrt(isolated.length)))
+ const rows=Math.max(0,...layers.map(l=>l.length))
+ const points=[]
+ layers.forEach((l,x)=>l.forEach((i,y)=>points[i]=[x,(rows-l.length)/2+y]))
+ isolated.forEach((i,j)=>points[i]=[j%columns,rows+Math.floor(j/columns)])
+ return {points:points.map(([x,y])=>[150+x*300,110+y*156]),width:columns*300,
+         height:(rows+Math.ceil(isolated.length/columns))*156+64}
+}
+const scene=layout()
+function badges(p){
+ if(!p)return tag('未纳入审查')
+ const items=risks.filter(r=>r.p===p)
+ const marks=['confirmed','conditional'].map(g=>{
+  const rows=items.filter(r=>r.group===g)
+  if(!rows.length)return ''
+  const top=rows[0].risk
+  return tag(top+' '+(g==='confirmed'?'确认':'条件')+' '+rows.length,top+' '+g)
+ }).join('')
+ return marks||(items.some(r=>r.group==='pending')?tag('待核实'):
+   !p.complete?tag('审查不完整'):tag('未发现风险','ok'))
+}
+function graph(){
+ const {width,height,points}=scene
+ const active=page===2,up=new Set(),down=new Set()
+ const paths=links.map(({from,to,kind},i)=>{
+  if(from===selected)down.add(to)
+  if(to===selected)up.add(from)
+  const [x,y]=points[from],[u,v]=points[to]
+  const offset=(i%5)*5
+  let route
+  if(from===to)route='M'+x+' '+(y-56)+' c0 -44 80 -44 80 -2'
+  else if(u-x===300){
+   const mid=(x+u)/2
+   route='M'+(x+112)+' '+y+' C'+mid+' '+y+' '+mid+' '+v+' '+(u-114)+' '+v
+  }else{
+   // Long and returning edges use the gutters instead of crossing intermediate cards.
+   const d=Math.sign(u-x),lane=d>0?8+offset:height-8-offset
+   const a=x+ (132+offset/2)*d,b=u-(132+offset/2)*d
+   route='M'+(x+112*d)+' '+y+' H'+a+' V'+lane+' H'+b+' V'+v+' H'+(u-114*d)
+  }
+  const dim=active&&from!==selected&&to!==selected
+  return '<path d="'+route+'" opacity="'+(dim?.16:1)+'" stroke="'+colors[kind]+'" stroke-width="2.4" fill="none" marker-end="url(#'+kind+')" '+(kind==='event'?'stroke-dasharray="6 4"':'')+'/>'
+ }).join('')
+ const nodes=apps.map((name,i)=>{
+  const p=parts.find(p=>p.project===name),s=p?.symbols||[]
+  const count=t=>new Set(s.filter(x=>x.status===t).map(x=>JSON.stringify([x.file,x.class]))).size
+  const stats=!p?'关联应用':!p.stats.files?'未修改':s.length?'新增 '+count('A')+' · 修改 '+count('M'):'类未统计'
+  const relation=up.has(i)&&down.has(i)?'双向':up.has(i)?'上游':down.has(i)?'下游':''
+  const state=!active?'':i===selected?'sel':relation?'near':'dim'
+  const [x,y]=points[i]
+  return btn('<b>'+esc(name)+'</b><small>'+stats+(state==='near'?' · '+relation:'')+'</small><br>'+badges(p),
+    ()=>{selected=i;if(page===2)draw(true);else go(2)},'node '+state,'left:'+x+'px;top:'+y+'px')
+ }).join('')
+ const types=Object.keys(colors).filter(k=>links.some(e=>e.kind===k))
+ const key=types.map(k=>'<span style="color:'+colors[k]+'">● '+kinds[k]+'</span>').join('　')
+ const markers=types.map(k=>'<marker id="'+k+'" refX="6" refY="3" markerWidth="7" markerHeight="6" orient="auto"><path d="M0 0L6 3L0 6" fill="'+colors[k]+'"/></marker>').join('')
+ return '<div class="row"><b>应用拓扑</b><small>'+key+'</small></div>'+
+  '<div class="board"><div class="map" style="width:'+width+'px;height:'+height+'px"><svg><defs>'+markers+'</defs>'+paths+'</svg>'+nodes+'</div></div>'+
+  '<div class="row"><small>拖动画布 · 滚轮缩放 · 点击应用</small><div>'+
+  btn('−',()=>zoom(.8),'tool')+btn('+',()=>zoom(1.25),'tool')+btn('适应画布',fit,'tool')+'</div></div>'
+}
+let view={x:0,y:0,k:1}
+function transform(){
+ main.querySelector('.map').style.transform='translate('+view.x+'px,'+view.y+'px) scale('+view.k+')'
+}
+function fit(){
+ const el=main.querySelector('.board')
+ if(!el)return
+ const k=Math.min(1.15,el.clientWidth/scene.width,el.clientHeight/scene.height)
+ view={k,x:(el.clientWidth-scene.width*k)/2,y:(el.clientHeight-scene.height*k)/2}
+ transform()
+}
+function zoom(factor,x,y){
+ const el=main.querySelector('.board')
+ x??=el.clientWidth/2;y??=el.clientHeight/2
+ const k=Math.min(3,Math.max(Math.min(.1,view.k),view.k*factor))
+ view={k,x:x+(view.x-x)*k/view.k,y:y+(view.y-y)*k/view.k}
+ transform()
+}
+function bindBoard(keep){
+ const el=main.querySelector('.board')
+ if(!el)return
+ if(keep)transform();else fit()
+ el.addEventListener('wheel',e=>{
+  e.preventDefault()
+  const rect=el.getBoundingClientRect()
+  zoom(e.deltaY<0?1.12:1/1.12,e.clientX-rect.left,e.clientY-rect.top)
+ },{passive:false})
+ let start
+ el.onpointerdown=e=>{
+  if(e.button!==0||e.target.closest('button'))return
+  el.setPointerCapture(e.pointerId)
+  start={x:e.clientX-view.x,y:e.clientY-view.y}
+ }
+ el.onpointermove=e=>{
+  if(!start||!el.hasPointerCapture(e.pointerId))return
+  view.x=e.clientX-start.x;view.y=e.clientY-start.y;transform()
+ }
+ el.onlostpointercapture=()=>{start=null}
+}
+window.addEventListener('resize',fit)
+function overview(){
+ const sum=k=>parts.reduce((n,p)=>n+p.stats[k],0)
+ const cards=[['关联应用',apps.length,2],['变更文件',sum('files'),3],['已确认风险',risks.filter(r=>r.group==='confirmed').length,6],['测试建议',tests.length,7]]
+ return (data.schemaVersion==='1.0'?tag('历史格式 · 实测版本未核验','P2'):'')+'<p>'+esc(data.summary)+'</p>'+parts.filter(p=>!p.complete).map(p=>tag(p.project+' 审查不完整','P1')).join('')+
+ '<div class="grid">'+cards.map(([k,v,n])=>'<section>'+btn(esc(k)+' ↗<strong>'+v+'</strong>',()=>{go(n);if(n===6){group='confirmed';draw()}},'')+'</section>').join('')+'</div>'+
+ '<div class="split"><section>'+graph()+'</section><section><div class="row"><h2>优先关注</h2>'+btn('全部 →',()=>go(6))+'</div>'+list(risks.slice(0,3),riskRow)+'</section></div>'+
+ '<section><h2>审查范围与限制</h2>'+parts.map(p=>'<details><summary>'+esc(p.project+' · '+p.scope)+' '+tag('+'+p.stats.added+' / −'+p.stats.deleted)+'</summary>'+fields({基线:p.base,目标:p.target,快照:p.pages[0].snapshot,跳过:p.stats.skipped,限制:p.limits.join(' · '),待核实:p.pending.join(' · '),知识建议:p.knowledge.join(' · ')})+'</details>').join('')+'</section>'
+}
+function topology(){
+ const name=apps[selected],p=parts.find(x=>x.project===name)
+ return '<div class="split"><section>'+graph()+'</section><section><h2>'+esc(name)+'</h2><p>'+esc(p?.responsibility||p?.summary||'仅追踪影响，未独立审查')+'</p>'+
+ (p?btn('分层变更 →',()=>go(3,p)):'')+risks.filter(r=>r.p===p).map(riskRow).join('')+'</section></div>'+
+ list(edges.filter(e=>[e.source.project,e.target.project].includes(name)),e=>{
+ let [a,b]=[e.source,e.target];if(e.reverse)[a,b]=[b,a]
+ return '<section>'+tag(kinds[e.kind]||'影响关系')+appLink(a.project)+' → '+appLink(b.project)+'　'+esc(e.relationship)+' '+tag(e.confidence)+
+ '<p>'+esc(a.symbol+' → '+b.symbol+' · '+e.effect)+'</p><small>'+esc(e.evidence.map(x=>x.file+':'+x.line).join(' · '))+'</small> '+jump(e.p,e.issueIds)+btn('查看方案 →',()=>go(1,e.p))+'</section>'
+ })
+}
+function plan(){
+ return list(parts.filter(p=>!focus||p===focus),p=>{
+ const scenarios=(p.scenarios||[]).map(b=>({...b,changes:b.changes.filter(c=>page===1||c.category===(page===4?'domain':'contract'))})).filter(b=>b.changes.length)
+ if(page!==1&&!scenarios.length)return ''
+ return '<section><h2>'+appLink(p.project)+'</h2>'+(page===1?fields({职责:p.responsibility,目标推断:p.inference,实现事实:p.summary}):'')+
+ scenarios.map(b=>'<article><h3>'+esc(b.title+' · '+b.entry)+'</h3>'+b.changes.map(c=>'<b>'+esc(c.aspect)+'</b><div class="compare"><div>变更前　'+esc(c.before)+'</div><div>变更后　'+esc(c.after)+'</div></div>').join('')+
+ '<small>'+esc(b.evidence.map(x=>x.file+':'+x.line).join(' · '))+'</small> '+jump(p,p.impact.filter(e=>e.scenarioIds.includes(b.id)).flatMap(e=>e.issueIds))+'</article>').join('')+btn('定位分层变更 →',()=>go(3,p))+'</section>'
+ })||'<section>没有记录此类变化</section>'
+}
+function tree(p,rows,depth=0){
+ const key=['module','layer','class'][depth]
+ if(!key)return rows.map(r=>'<article>'+tag(({A:'新增',M:'修改',D:'删除',U:'未修改'})[r.status])+'<b>'+esc(r.method)+'</b>　'+jump(p,r.issueIds)+'<p>'+esc(r.detail)+'</p><small>'+esc(r.file+':'+r.line)+'</small></article>').join('')
+ const groups=new Map()
+ for(const r of rows){
+ const id=JSON.stringify([r[key],key==='class'?r.file:''])
+ if(!groups.has(id))groups.set(id,[])
+ groups.get(id).push(r)
+ }
+ return [...groups.values()].map(g=>'<details><summary>'+esc(g[0][key])+'　'+tag(new Set(g.flatMap(x=>x.issueIds)).size+' 关联问题')+'</summary>'+tree(p,g,depth+1)+'</details>').join('')
+}
+function layers(){
+ return parts.filter(p=>!focus||focus===p).map(p=>'<section><h2>'+appLink(p.project)+'</h2>'+(tree(p,p.symbols||[])||'未提供分层记录')+'</section>').join('')
+}
+const statuses={not_found:'未找到',found:'已找到',assertion_found:'已核对断言',unknown:'未知',not_run:'未执行',executed:'已执行，结果未知',passed:'通过',failed:'失败'}
+function runInfo(x){
+ const r=x.p.runs?.find(r=>r.id===(x.runId||x.execution?.runId))
+ return r?fields({来源:r.source,环境:r.environment,动作:r.action,版本:r.version,结果:statuses[r.status],观察:r.observation,限制:r.limitation}):''
+}
+function issues(){
+ const select=(id,values,v)=>'<select aria-label="'+values[0]+'" id="'+id+'">'+values.map((x,i)=>'<option value="'+(i?x:'')+'" '+(x===v?'selected':'')+'>'+esc(groups[x]||x)+'</option>').join('')+'</select>'
+ const rows=risks.filter(r=>(!level||r.risk===level)&&(!group||r.group===group)&&(!focus||focus===r))
+ return select('level',['全部等级','P0','P1','P2','P3','Suggestion'],level)+select('group',['全部分类',...Object.keys(groups)],group)+
+ '<p></p>'+list(rows,r=>'<section>'+riskTag(r)+appLink(r.project)+'<h2>'+esc(r.id+' · '+r.title)+'</h2>'+
+ fields({位置:r.file+':'+r.line+' · '+r.side+' · '+r.symbol,描述:r.description,触发条件:r.trigger,代码证据:r.proof,影响:r.impact,修复建议:r.fix,验证:r.verify,待核实:r.unknown})+runInfo(r)+
+ tests.filter(t=>t.p===r.p&&t.issueIds.includes(r.id)).map(t=>btn(tag(t.id+' '+t.title),()=>go(7,t))).join('')+'</section>')
+}
+function cases(){
+ return list(tests.filter(t=>!focus||focus===t),t=>'<section>'+tag(t.priority)+appLink(t.p.project)+'<h2>'+esc(t.id+' · '+t.title)+'</h2>'+
+ fields({关联变更:t.change,前置:t.given,步骤:t.steps,预期:t.expected,静态覆盖:typeof t.coverage==='string'?t.coverage:[statuses[t.coverage.status],t.coverage.file,t.coverage.symbol,t.coverage.assertion,t.coverage.reason].filter(Boolean).join(' · '),执行:statuses[t.execution?.status],说明:t.execution?.reason})+runInfo(t)+jump(t.p,t.issueIds)+'</section>')
+}
+main.addEventListener('change',e=>{if(e.target.id==='level')level=e.target.value;else group=e.target.value;focus=null;draw()})
+function draw(keep=false){
+ actions=[]
+ nav.innerHTML=tabs.map((x,i)=>btn(x,()=>go(i),page===i?'active':'')).join('')
+ main.innerHTML='<div class="row"><h1>'+esc(page?tabs[page]:data.task)+'</h1>'+(focus?btn('查看全部',()=>go(page)):'')+'</div>'+[overview,plan,topology,layers,plan,plan,issues,cases][page]()
+ bindBoard(keep)
+}
+draw()
+</script></html>
