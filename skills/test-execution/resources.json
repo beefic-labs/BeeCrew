@@ -1,0 +1,14 @@
+{
+  "required": [
+    "references/evidence.md",
+    "references/execution.md",
+    "references/planning.md",
+    "references/reporting.md",
+    "scripts/records.py",
+    "scripts/report.py",
+    "scripts/test.py"
+  ],
+  "workspace": [
+    "credential_checks.py"
+  ]
+}

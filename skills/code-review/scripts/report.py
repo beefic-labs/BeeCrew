@@ -12,9 +12,12 @@ sys.dont_write_bytecode = True
 SOURCE = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(SOURCE / "bootstrap/workspace"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sensitive import sensitive_content, sensitive_key
-from project_context import index_json
-from workspace import CONFIG, CREW, check, publish, require
+try:
+    from sensitive import sensitive_content, sensitive_key
+    from project_context import index_json
+    from workspace import CONFIG, CREW, check, publish, require
+except ImportError as exc:
+    sys.exit(f"缺少或无法加载模块 {exc.name}，请检查 BeeCrew 安装")
 
 RISKS = ("P0", "P1", "P2", "P3", "Suggestion")
 GROUPS = {"confirmed": ("E1", "E2"), "conditional": ("E3",),

@@ -96,8 +96,16 @@ def validate_resources(folder):
         return data
 
     data = json.loads(raw, object_pairs_hook=unique_fields)
-    require(isinstance(data, dict) and set(data) == {"required"}
+    require(isinstance(data, dict) and {"required"} <= set(data) <= {"required", "workspace"}
             and isinstance(data["required"], list), f"资源声明格式异常：{manifest}")
+    shared = data.get("workspace", [])
+    require(isinstance(shared, list), "workspace 资源应为列表")
+    for name in shared:
+        require(isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]*\.py", name),
+                "共享模块须为工作空间模块文件名")
+        module = CREW / "bootstrap/workspace" / name
+        check(module)
+        require(module.is_file(), f"缺少共享模块：{module}")
     for value in data["required"]:
         require(isinstance(value, str) and value.isprintable() and value.strip()
                 and "\\" not in value and not PureWindowsPath(value).anchor

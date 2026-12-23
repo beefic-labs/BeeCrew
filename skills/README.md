@@ -5,6 +5,7 @@
 | 名称 | 职责 | 适用范围 | 目录 |
 | --- | --- | --- | --- |
 | code-review | 按 Git 变更审查业务影响、缺陷和测试缺口，按需生成报告 | 本地、分支、提交或限定路径 | [code-review/](code-review/SKILL.md) |
+| test-execution | 组织实测与探索补充、核验证据、恢复任务、按依赖复测并分轮报告 | 需求、指定用例、变更、审查风险或缺陷，支持明确的跨项目范围 | [test-execution/](test-execution/SKILL.md) |
 | continuous-learning | 维护原子经验、确认和撤销角色增强 | 工作空间或指定项目 | [continuous-learning/](continuous-learning/) |
 | project-integration | 发现与登记项目、维护项目知识库导览、重扫和解除集成 | 已初始化的 BeeCrew 工作空间，跨项目通用 | [project-integration/](project-integration/) |
 
@@ -18,7 +19,9 @@
 {"required": ["scripts/run.py", "references/format.md"]}
 ```
 
-路径相对当前 Skill 目录，用 `/` 分隔。仅允许普通文件，不允许绝对路径、上级目录或符号链接。通用模块在发现和安装时检查声明和文件，不执行脚本。移动或重命名文件时同步更新声明和使用说明，无需修改平台适配代码。
+required 内路径相对当前 Skill 目录，用 `/` 分隔。仅允许普通文件，不允许绝对路径、上级目录或符号链接。通用模块在发现和安装时检查声明和文件，不执行脚本。移动或重命名文件时同步更新声明和使用说明，无需修改平台适配代码。
+
+依赖通用工作空间模块时，可在同一清单加 `"workspace": ["credential_checks.py"]`。这里只接受 `bootstrap/workspace/` 下的 Python 模块文件名。发现与安装会一起检查，避免引用其他 Skill 的内部脚本。
 
 ## 维护原则
 

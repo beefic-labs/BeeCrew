@@ -8,5 +8,8 @@
     "scripts/changes.py",
     "scripts/report.py",
     "scripts/sensitive.py"
+  ],
+  "workspace": [
+    "credential_checks.py"
   ]
 }

@@ -14,7 +14,10 @@ import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sensitive import SOURCE, sensitive_content
+try:
+    from sensitive import SOURCE, sensitive_content
+except ImportError as exc:
+    sys.exit(f"缺少或无法加载模块 {exc.name}，请检查 BeeCrew 安装")
 
 LIMIT = 2 * 1024 * 1024
 PRIVATE = re.compile(

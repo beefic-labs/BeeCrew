@@ -360,7 +360,14 @@ def project_lock(workspace):
     lock = directory / "projects.json.lock"
     if not lock.is_symlink() and lock.is_dir():
         raise ValueError(f"发现旧版锁目录 {lock}。确认没有写入进程后，仅移除空锁目录再重试")
+    with file_lock(workspace, lock, "项目索引或学习库正在写入，请稍后重试"):
+        yield
+
+
+@contextmanager
+def file_lock(workspace, lock, conflict):
     check(lock, root=workspace)
+    require(not lock.exists() or lock.stat().st_nlink == 1, "锁文件存在硬链接")
     # Keep a stable inode across writers. File existence is not lock ownership.
     # Closing the handle (including process death) releases the OS lock.
     with lock.open("a+b") as handle:
@@ -376,7 +383,7 @@ def project_lock(workspace):
         except OSError as error:
             if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
                 raise
-            raise WriteConflict("项目索引或学习库正在写入，请稍后重试") from error
+            raise WriteConflict(conflict) from error
         yield
 
 
