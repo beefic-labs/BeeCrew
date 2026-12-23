@@ -6,6 +6,7 @@
     "references/scope.md",
     "references/verify.md",
     "scripts/changes.py",
-    "scripts/report.py"
+    "scripts/report.py",
+    "scripts/sensitive.py"
   ]
 }

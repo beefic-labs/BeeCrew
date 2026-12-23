@@ -12,19 +12,17 @@ import subprocess
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sensitive import SOURCE, sensitive_content
+
 LIMIT = 2 * 1024 * 1024
 PRIVATE = re.compile(
-    r"(^|[./_-])(credentials?|secrets?|passwords?|tokens?|private[._-]?key|api[._-]?key|"
-    r"id_(rsa|dsa|ecdsa|ed25519)|keystore|passwd)([./_-]|$)|"
+    r"(^|[./_-])(id_(rsa|dsa|ecdsa|ed25519)|keystore|passwd)([./_-]|$)|"
     r"(^|/)(service[._-]?account|application[._-]prod(uction)?)([./_-]|$)|"
     r"(^|/)\.(env|envrc|yarnrc|htpasswd|git|beecrew|ssh|aws|gnupg|netrc|npmrc|pypirc|docker|kube|auth|vault|config/gcloud)([./_-]|$)|"
     r"\.(pem|key|p12|pfx|jks|kdbx|gpg|pgpass|der|pkcs12)$", re.I)
-# Suppress the entire comparison before writing temporary inputs or slicing a patch.
-CREDENTIAL = re.compile(
-    rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|"
-    rb"\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|token|authorization)"
-    rb"""["']?[ \t]*[:=][ \t]*["']?[^\s"'{}]+|\bBearer[ \t]+[\w.-]+|"""
-    rb"://[^/\s:@]+:[^/\s@]+@", re.I)
+SECRET_NAME = re.compile(r"(^|[./_-])(credentials?|secrets?|passwords?|tokens?|private[._-]?key|api[._-]?key)([./_-]|$)", re.I)
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 ENV.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS="0",
            GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_NO_REPLACE_OBJECTS="1",
@@ -78,6 +76,29 @@ def head(branch):
     return resolve("HEAD")
 
 
+def branch_ref(name):
+    if not name or name.startswith("-"):
+        raise ValueError("请指定分支")
+    refs = {}
+    for line in git("for-each-ref", "--format=%(refname) %(objectname) %(symref)",
+                    "refs/heads/", "refs/remotes/").decode().splitlines():
+        ref, oid, link = line.split(" ", 2)
+        if not link:
+            refs[ref] = oid
+    if name.startswith("refs/"):
+        candidates = [name] if name in refs else []
+    else:
+        candidates = [prefix + name for prefix in ("refs/heads/", "refs/remotes/") if prefix + name in refs]
+        if not candidates:
+            candidates = [r for r in refs if r.startswith("refs/remotes/") and r.split("/", 3)[-1] == name]
+    if not candidates:
+        raise ValueError("本地或远程跟踪分支不存在")
+    if len(candidates) != 1:
+        raise ValueError("分支有歧义，请指定完整 refs/heads/ 或 refs/remotes/ 引用")
+    ref = candidates[0]
+    return ref, refs[ref]
+
+
 def scope(args, branch):
     if args.commit is not None:
         target = resolve(args.commit)
@@ -90,8 +111,14 @@ def scope(args, branch):
         target = resolve("HEAD")
         return ancestor(target, args.last), target
     if args.branch is not None:
-        target = resolve("HEAD")
-        bases = git("merge-base", "--all", resolve(args.branch), target).splitlines()
+        args.base_ref, args.base_tip = branch_ref(args.branch)
+        if args.target_branch is not None:
+            args.target_ref, target = branch_ref(args.target_branch)
+        else:
+            args.target_ref, target = branch or "HEAD", resolve("HEAD")
+        bases = git("merge-base", "--all", args.base_tip, target, codes=(0, 1)).splitlines()
+        if not bases:
+            raise ValueError("分支没有共同基线，请核实本地历史是否完整")
         if len(bases) != 1:
             raise ValueError("共同基线不唯一")
         return bases[0].decode(), target
@@ -156,7 +183,11 @@ def blind_spots(paths):
 
 
 def private(path, excludes):
-    return bool(PRIVATE.search(path) or (excludes and selected(path, excludes)))
+    if PRIVATE.search(path) or (excludes and selected(path, excludes)):
+        return True
+    # A source file such as Token.java can be ordinary business logic.
+    check_name = path.rpartition("/")[0] if SOURCE.search(path) else path
+    return bool(SECRET_NAME.search(check_name))
 
 
 def identity(info):
@@ -222,7 +253,7 @@ def read_side(path, entry, excludes, stamps):
         data = git("cat-file", "blob", oid)
     if b"\0" in data:
         return None, "二进制"
-    if CREDENTIAL.search(data):
+    if sensitive_content(data, "source" if SOURCE.search(path) else "config"):
         return None, "疑似凭证，已隐藏整个文件"
     return data, None
 
@@ -287,6 +318,109 @@ def moves(changes, indexed, excludes):
     return result, unmatched
 
 
+def similar_moves(changes, renamed, args, stamps, result):
+    """Compare authorized candidates. Detail needs only the two incident sets."""
+    deleted, added = [], []
+    outside = False
+    for path, (a, b) in changes.items():
+        if bool(a) == bool(b) or private(path, args.exclude):
+            continue
+        if (a or b)[0] not in ("100644", "100755", "work"):
+            continue
+        if not selected(path, args.path):
+            outside = True
+            continue
+        (deleted if a else added).append(path)
+    paths = deleted + added
+    if outside and paths:
+        result["moveNote"] = "仅在授权范围内判断移动，范围外的另一端可能未匹配"
+    if not deleted or not added:
+        return {}
+    if len(paths) > 12 or len(deleted) * len(added) > 16:
+        result["moveNote"] = "候选过多，未做相似度比较，未配对项按增删统计"
+        return {}
+    if args.file and args.file not in paths:
+        return {}
+
+    with tempfile.TemporaryDirectory() as folder:
+        candidates = {}
+
+        def candidate(path):
+            if path not in candidates:
+                a, b = changes[path]
+                data, reason = read_side(path, a or b, args.exclude, stamps)
+                name = str(len(candidates))
+                if not reason and data:
+                    sub = Path(folder, name)
+                    sub.mkdir()
+                    (sub / name).write_bytes(data)
+                    candidates[path] = name
+                else:
+                    candidates[path] = None
+            return candidates[path]
+
+        matches = []
+
+        def compare_pair(old, new):
+            left, right = candidate(old), candidate(new)
+            if left is None or right is None:
+                return
+            status = git("diff", "--no-index", "--name-status", "--no-ext-diff",
+                         "--no-textconv", "-M70%", "--", left, right, cwd=folder, codes=(0, 1))
+            if status.startswith(b"R"):
+                matches.append((old, new, int(status[1:4])))
+
+        for old in deleted:
+            for new in added:
+                if not args.file or args.file in (old, new):
+                    compare_pair(old, new)
+        # Check uniqueness on the opposite endpoint only when a single match exists.
+        if args.file and len(matches) == 1:
+            old, new, _ = matches[0]
+            if args.file == old:
+                for other in deleted:
+                    if other != old:
+                        compare_pair(other, new)
+            else:
+                for other in added:
+                    if other != new:
+                        compare_pair(old, other)
+
+    scores = {}
+    for old, new, score in matches:
+        if sum(x == old or y == new for x, y, _ in matches) != 1:
+            continue
+        renamed[new] = old
+        scores[new] = score
+        changes[new] = (changes.pop(old)[0], changes[new][1])
+    if len(scores) < (1 if args.file else min(len(deleted), len(added))):
+        result["moveNote"] = "范围内有多候选、不可读取或相似度不足的移动，未配对项按增删统计"
+    return scores
+
+
+def snapshot_inputs(changes, indexed, renamed, args, result):
+    """Keep exact cross-boundary pairs, before any content-based matching."""
+    stamps = {}
+    inputs = []
+    for path, (a, b) in sorted(changes.items()):
+        old = renamed.get(path)
+        inside = selected(path, args.path)
+        if not inside and not (old and selected(old, args.path)):
+            continue
+        inputs.append((path, old, a, b, indexed.get(path), indexed.get(old)))
+        if not inside:
+            continue
+        if b and not b[1].strip("0") and b[0] != "160000" and not private(path, args.exclude):
+            stamps[path] = working_file(path)
+    state = [result["repo"], result["comparison"], args.path, args.exclude,
+             inputs, stamps, result["warnings"]]
+    snapshot = hashlib.sha256(json.dumps(state).encode()).hexdigest()
+    if args.snapshot is not None and args.snapshot != snapshot:
+        raise ValueError("范围或快照已变化，请从第一页重新采集")
+    result["snapshot"] = snapshot
+    return stamps
+
+
 def collect(args):
     root = Path(args.repo).absolute()
     if any(p.is_symlink() for p in (root, *root.parents)) or (root / ".git").is_symlink():
@@ -302,7 +436,14 @@ def collect(args):
     result = dict(repo=str(Path.cwd()), project=Path.cwd().name, branch=branch or "detached",
                   base=base or "EMPTY", target=target, layer=args.layer, paths=args.path,
                   exclude=args.exclude, warnings=[])
+    if args.branch is not None:
+        result.update(baseRef=args.base_ref, baseTip=args.base_tip, targetRef=args.target_ref)
     if work:
+        if args.layer == "staged":
+            result["target"] = "INDEX"
+        elif args.layer == "unstaged":
+            result["base"] = "INDEX"
+        result["head"] = base or "EMPTY"
         staged, dirty, final = local(base)
         changes = {"staged": staged, "unstaged": dirty, "final": final}[args.layer].copy()
         if args.layer != "staged":
@@ -315,8 +456,15 @@ def collect(args):
             result["excludedLocalPaths"] = len(local(head(branch))[2])
         except (OSError, ValueError, subprocess.SubprocessError):
             result.update(excludedLocalPaths=None, localWarning="额外工作树状态不可用，未计入提交")
+    if not work:
+        result["layer"] = "branch" if args.branch is not None else "commits"
+    fields = ("base", "target", "layer", "baseRef", "baseTip", "targetRef", "head", "excludedLocalPaths")
+    comparison = {key: result[key] for key in fields if key in result}
+    result["comparison"] = comparison
     renamed, unmatched = moves(changes, staged if work and args.layer == "final" else {}, args.exclude)
-    rows, stamps = [], {}
+    stamps = snapshot_inputs(changes, staged if work else {}, renamed, args, result)
+    rows = []
+    scores = similar_moves(changes, renamed, args, stamps, result)
     for path, (a, b) in sorted(changes.items()):
         old = renamed.get(path)
         if not selected(path, args.path) and not (old and selected(old, args.path)):
@@ -326,30 +474,25 @@ def collect(args):
                    modes=[a and a[0], b and b[0]])
         if old:
             row["from"] = old
+            if path in scores:
+                row["similarity"] = scores[path]
         if work:
             row.update(staged=path in staged or bool(old and old in staged),
                        unstaged=path in dirty or bool(old and old in dirty),
                        untracked=path in dirty and dirty[path][1] == ("work", ""))
         if private(path, args.exclude):
             row["skip"] = "敏感或排除路径"
-        elif old and not selected(path, args.path) and not b[1].strip("0"):
-            row["skip"] = "移动后工作树内容在范围外"
-        elif b and not b[1].strip("0") and b[0] != "160000":
-            stamps[path] = working_file(path)
         if any(side and side[0] == "160000" for side in (a, b)):
             row["gitlink"] = [side and side[1] for side in (a, b)]
         rows.append((row, a, b))
     count = len(rows)
-    snapshot = hashlib.sha256(json.dumps([result["repo"], base, target, args.layer, args.path,
-                                         args.exclude, rows, stamps, result["warnings"]]).encode()).hexdigest()
-    if args.snapshot is not None and args.snapshot != snapshot:
-        raise ValueError("范围或快照已变化，请从第一页重新采集")
-    result.update(snapshot=snapshot, records=count, files=[])
+    result["files"] = []
     if args.file:
-        rows = [item for item in rows if item[0]["path"] == args.file]
+        rows = [item for item in rows if args.file in (item[0]["path"], item[0].get("from"))]
         if not rows:
             raise ValueError("文件不在当前变更范围")
     else:
+        result["records"] = count
         if args.offset > count:
             raise ValueError("摘要偏移超出范围")
         rows = rows[args.offset:args.offset + args.limit]
@@ -360,12 +503,22 @@ def collect(args):
         if "skip" in row:
             continue
         path = row["path"]
+        if "from" in row and not (selected(row["from"], args.path) and selected(path, args.path)):
+            # Only metadata is authorized for the other endpoint.
+            if a[1] == b[1]:
+                row["contentChanged"] = False
+                row.update(compare(b"", b"", args))
+            else:
+                row["skip"] = "移动一端在范围外，无法核实内容"
+            continue
         before, why = read_side(row.get("from", path), a, args.exclude, stamps)
         if not why:
             after, why = read_side(path, b, args.exclude, stamps)
         if why:
             row["skip"] = why
             continue
+        if row.get("from"):
+            row["contentChanged"] = before != after
         if unmatched and not a and b and not b[1].strip("0"):
             algorithm = "sha256" if len(next(iter(unmatched))) == 64 else "sha1"
             oid = hashlib.new(algorithm, f"blob {len(after)}\0".encode() + after).hexdigest()
@@ -381,7 +534,7 @@ def collect(args):
         net = [r for r in result["files"] if r["status"] != "cancelled"]
         skipped = sum("skip" in r for r in net)
         result["total"] = len(net) if len(rows) == count else None
-        result["page"] = dict(snapshot=snapshot, offset=args.offset, records=count, size=len(rows),
+        result["page"] = dict(snapshot=result["snapshot"], comparison=comparison, offset=args.offset, records=count, size=len(rows),
                               files=len(net), skipped=skipped, added=sum(r.get("added", 0) for r in net),
                               deleted=sum(r.get("deleted", 0) for r in net),
                               limited=bool(result["warnings"] or skipped))
@@ -393,6 +546,7 @@ def main():
     parser.add_argument("repo")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--branch")
+    parser.add_argument("--target-branch")
     group.add_argument("--commit")
     group.add_argument("--range", dest="interval", nargs=2)
     group.add_argument("--last", type=int)
@@ -405,6 +559,8 @@ def main():
     parser.add_argument("--limit", type=int, default=40)
     parser.add_argument("--chars", type=int, default=12000)
     args = parser.parse_args()
+    if args.target_branch is not None and args.branch is None:
+        parser.error("--target-branch 需要 --branch")
     if args.offset and not args.snapshot:
         parser.error("续页需要 --snapshot")
     if args.offset < 0 or not 1 <= args.limit <= 100 or not 1 <= args.chars <= 32000:
